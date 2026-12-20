@@ -1,0 +1,526 @@
+# Payment orchestration engine: project spec
+
+Dec 20, 2026 · Ayush
+
+## Overview
+
+This project is a payment orchestration engine. A merchant sends one payment request, and the engine routes it to whichever of several payment gateways is most likely to succeed, fails over safely when a gateway degrades, and never charges a customer twice.
+
+It is the top project on a backend + cloud resume. Its value is in the hard parts: idempotency across providers, resolving unknown outcomes after timeouts, adaptive routing from live metrics, and proving correctness under failure.
+
+### Problem
+
+Merchants connect to several gateways because any one of them degrades: success rates drop for a payment method, a bank goes down, latency spikes. Static routing keeps sending traffic to a failing gateway. Naive retries on a second gateway can double charge, because a timeout does not mean the first charge failed.
+
+### Goals
+
+- Route each payment to the gateway with the best expected outcome, using live success rates per gateway, payment method and bank.
+- Fail over to another gateway only when the first attempt is confirmed not charged.
+- Detect and automatically reverse any double charge that still slips through (a late success after failover).
+- Explain every routing decision: candidates, scores and the reason for the choice.
+- Prove correctness with invariant checks, chaos tests and reproducible benchmarks.
+- Run on AWS, deployed with Terraform and a CI/CD pipeline.
+
+### Non-goals
+
+- No real payment providers, real money or real card data. All gateways are simulated.
+- No PCI-DSS compliance, card vaulting or 3-D Secure.
+- No multi-region deployment.
+- No merchant onboarding, KYC or billing for the engine itself.
+- No full reconciliation product; a reconciliation-lite job covers the core check.
+
+## Tech stack and repo structure
+
+The core services, the payments API and the worker, are Java 21 with Spring Boot 3: the standard stack in banks and payment companies. The gateway simulator and the dashboard stay in TypeScript, because they are tooling around the core, not part of it. Postgres is the source of truth, and Redis holds fast routing stats and locks.
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Core language | Java 21 (LTS) | Industry standard in fintech; virtual threads handle many slow gateway calls cheaply |
+| Framework | Spring Boot 3 (Spring Web MVC) | Mature and widely used in payments; dependency injection, validation, configuration |
+| Data access | JdbcTemplate or jOOQ, with explicit SQL | Row locks and conditional state updates stay visible in code; no JPA dirty checking on money state |
+| Migrations | Flyway | Versioned SQL schema |
+| Resilience | Resilience4j | Circuit breakers, time limiters and retry with jitter; failover-after-confirmation stays custom |
+| Validation | Jakarta Bean Validation | Request and config validation |
+| Outbound HTTP | Spring RestClient on virtual threads | Explicit connect and read timeouts on every gateway call |
+| Database | PostgreSQL 16 | Source of truth; row locks, conditional updates, transactions |
+| Fast state | Redis 7 (Lettuce client) | Sliding-window routing stats, breaker state, short locks |
+| Queue | Redis Streams locally, Amazon SQS in the cloud (Spring Cloud AWS), behind one interface | Outbox delivery, status resolution, merchant webhooks |
+| Simulator | TypeScript with Fastify | Separate service in another language, which keeps the gateway adapter contract honest |
+| Dashboard | Next.js (TypeScript) | Gateway health, payment explorer, scenario control |
+| Observability | Micrometer with Prometheus, OpenTelemetry Java agent, Grafana, JSON logs (Logback) | Traces across services, metrics, searchable logs |
+| Tests | JUnit 5, jqwik (property tests), Testcontainers, WireMock; Vitest for the simulator | Unit, property and integration tests against real Postgres and Redis |
+| Build | Gradle (Kotlin DSL) multi-module; pnpm for the TypeScript apps | One build per language |
+| Load tests | k6 | Throughput and latency benchmarks |
+| Infrastructure | Terraform on AWS, Docker, GitHub Actions | Reproducible deploys and CI/CD |
+
+### Repo layout
+
+```
+payment_orchestration/
+  services/
+    payments-api/        # Spring Boot: public API, router, attempt executor
+    payments-worker/     # Spring Boot: outbox publisher, status resolver, webhook dispatcher, reconciliation job
+  libs/                  # Gradle modules shared by both services
+    core/                # domain model, state machine, money types, errors (plain Java, no Spring)
+    routing/             # strategies, scoring, decision records (plain Java)
+    gateway-adapters/    # one adapter per simulated gateway, common interface
+    queue/               # queue interface + Redis Streams and SQS implementations
+    observability/       # tracing, metrics, logging setup
+  simulator/             # TypeScript (Fastify) gateway simulator with scenario control
+  dashboard/             # Next.js dashboard
+  db/migrations/         # Flyway SQL migrations
+  infra/terraform/       # AWS: network, ECS, RDS, Redis, SQS, ALB, monitoring
+  tests/
+    chaos/               # cross-service chaos tests
+    invariants/          # invariant checker against simulator ground truth
+  bench/                 # k6 scripts, replay scenarios, results
+  docs/
+    SPEC.md              # this document
+    ARCHITECTURE.md
+    DECISIONS.md         # decision log, one entry per significant choice
+    RESULTS.md           # measured benchmark results and methodology
+    learn/               # plain-language explainers written per phase
+  settings.gradle.kts
+  docker-compose.yml
+  Makefile               # make up, make test, make bench, make deploy, make down
+```
+
+Unit and integration tests live inside each Gradle module. Every service runs locally with `docker compose up`.
+
+## System architecture
+
+The API service makes every routing and charging decision synchronously; the worker finishes everything that can happen later.
+
+```
+Merchant ──requests──▶ API service (idempotency, state machine, router, attempt executor)
+                          │  ├──calls──────────▶ Gateway simulator (Alpha, Beta, Gamma)
+                          │  ◀──events/webhooks─┘
+                          ├──writes──▶ PostgreSQL (payments, attempts, ledger, idempotency keys, outbox)
+                          └──reads stats──▶ Redis (routing stats per bucket, breaker state, short locks)
+
+PostgreSQL ──outbox rows──▶ Worker
+Queue (SQS in cloud / Redis Streams locally, with DLQs) ◀──publish, consume──▶ Worker
+Worker ──status checks, settlement files──▶ Gateway simulator
+
+Worker jobs:
+  - Outbox publisher   : outbox table → queue, at least once
+  - Status resolver    : polls attempts in `unknown`, backoff with jitter
+  - Merchant webhooks  : signed, retried, dead-letter queue
+  - Reconciliation     : daily settlement CSV vs attempts
+
+All services ──metrics, traces, logs──▶ Observability (OpenTelemetry, Prometheus, Grafana, Next.js dashboard)
+```
+
+Postgres holds all money state. Redis only speeds up routing and breaker checks, so losing it slows the system down but never corrupts a payment.
+
+## Payment state machine and data model
+
+A payment moves through eight states, and every transition is a guarded conditional update, so late or duplicate events can never move it backwards.
+
+```
+created          ──accepted──────────────▶ routing
+routing          ──gateway chosen────────▶ attempt_pending
+routing          ──no gateway left───────▶ failed
+attempt_pending  ──success───────────────▶ captured
+attempt_pending  ──hard decline──────────▶ failed
+attempt_pending  ──soft failure──────────▶ routing        (fail over to next candidate)
+attempt_pending  ──timeout / 5xx─────────▶ resolving
+resolving        ──confirmed charged─────▶ captured
+resolving        ──confirmed not charged─▶ routing        (only now may it fail over)
+resolving        ──deadline passed───────▶ needs_review   (never auto-failed-over)
+captured         ──refund────────────────▶ refunded
+```
+
+The `resolving` state is the core safety rule: an unknown outcome is investigated, never retried blindly. Attempts carry their own states (`pending`, `succeeded`, `declined`, `failed`, `unknown`, `reversed`) underneath the payment.
+
+### Data model
+
+| Table | Holds | Key constraints |
+| --- | --- | --- |
+| `merchants` | id, name, API key hash, webhook URL, webhook signing secret | unique API key hash |
+| `payments` | id, merchant id, amount (minor units), currency, method, instrument, state, version, captured attempt id, timestamps | state changes only by conditional update on state and version |
+| `payment_attempts` | id (also the gateway idempotency key), payment id, gateway, attempt number, state, gateway reference, failure class, timestamps | unique (payment id, attempt number); partial unique index allows at most one `pending` or `unknown` attempt per payment |
+| `idempotency_keys` | merchant id, key, request hash, status, stored response, expiry | unique (merchant id, key) |
+| `routing_decisions` | attempt id, strategy, candidates with scores and stats snapshot, chosen gateway, reason, exploration flag | one row per attempt |
+| `gateway_configs` | gateway, supported methods, fee schedule, enabled flag, static priority | edited by admin; cached in memory |
+| `refunds` | id, payment id, amount, state, gateway reference | refund total never exceeds the captured amount |
+| `ledger_entries` | journal id, account, debit or credit, amount, currency, payment id, created at | append-only; every journal balances |
+| `inbound_webhook_events` | gateway, event id, raw payload, signature valid, processed at | unique (gateway, event id) |
+| `outbox_events` | id, aggregate id, event type, payload, published at | written in the same transaction as the state change |
+| `recon_exceptions` | gateway, settlement date, attempt id, exception type, details, resolved | one row per difference found |
+
+## Public API contracts
+
+Every write endpoint requires an `Idempotency-Key` header, and every amount is an integer in minor units (paise for INR). Responses use one error format: `{"error": {"code", "message", "details"}}`.
+
+| Method and path | Purpose | Notes |
+| --- | --- | --- |
+| `POST /v1/payments` | Create a payment and start routing | Body: `amount_minor`, `currency`, `method` (card, upi, netbanking), `instrument` (simulated card BIN or UPI handle or bank code), `customer_ref`, `metadata`. Returns the payment with its current state |
+| `GET /v1/payments/{id}` | Read a payment and its attempts | Includes the attempt timeline |
+| `GET /v1/payments/{id}/decision` | Explain the routing decisions | Candidates, scores, chosen gateway and reason, per attempt |
+| `POST /v1/payments/{id}/refunds` | Refund a captured payment, fully or partly | Idempotent; refund total can never exceed the captured amount |
+| `POST /v1/gateways/{gateway}/webhooks` | Receive gateway events | HMAC signature verified; deduplicated by event id |
+| `GET /v1/routing/stats` | Live stats per gateway, method and bank | Success rate, latency, breaker state |
+| `PUT /v1/routing/strategy` | Switch routing strategy | `static`, `success_rate`, `cost_aware` |
+| `PUT /v1/gateways/{gateway}` | Enable, disable or set fees for a gateway | Admin only |
+
+Authentication: a merchant API key in the `Authorization` header, and a separate admin key for admin routes. Keep it simple; auth is not the focus.
+
+### Idempotency semantics
+
+- Same key and same request body: return the original response, without doing the work again.
+- Same key and a different body: reject with `422 idempotency_key_reused`.
+- Same key while the first request is still in flight: reject with `409 request_in_progress`.
+- Keys are scoped per merchant and kept for 24 hours.
+
+### Sync versus async
+
+`POST /v1/payments` returns once the first attempt reaches a definite result or a 10-second budget runs out. If the budget runs out, it returns the payment in its current state (for example `resolving`), and the merchant gets the final state by webhook or by polling `GET /v1/payments/{id}`.
+
+## Routing engine
+
+The router picks a gateway in two steps: filter to eligible gateways, then score them with the active strategy. Every decision is stored so it can be explained and replayed.
+
+### Step 1: eligibility filter
+
+A gateway is a candidate only if all of these hold:
+
+- it supports the payment’s method and currency;
+- it is enabled by the admin;
+- its circuit breaker for this method is not open;
+- it has not already been tried for this payment.
+
+### Step 2: scoring strategies
+
+1. **Static.** A fixed priority list per method. This is the baseline every benchmark compares against.
+2. **Success rate.** Pick the gateway with the best recent success rate for the bucket (gateway × method × bank or card network). Stats come from a sliding window in Redis, for example the last 5 minutes or last 500 attempts, whichever is smaller.
+3. **Cost aware.** Score each gateway by expected value, so a slightly less reliable but much cheaper gateway can win on small payments:
+
+```latex
+EV = \hat{p} \cdot (A - f) - (1 - \hat{p}) \cdot c_{fail}
+```
+
+Here p̂ is the estimated success probability for the bucket, A the amount, f the gateway fee for this amount and method, and c\_fail the cost of a failed attempt (retry latency and customer drop-off, a configurable constant).
+
+### Exploration
+
+A gateway that gets no traffic can never prove it has recovered. Use Thompson sampling: model each bucket’s success rate as a Beta distribution from recent successes and failures, sample from it, and score with the sample. Cap exploration traffic (for example 5%) so it cannot hurt overall success rate. Buckets with too little data fall back to the gateway-and-method level.
+
+### Hard versus soft failures
+
+Routing stats must only learn from failures that are the gateway’s fault. A hard decline (insufficient funds, invalid card, risk block) is the customer’s problem and does not count against the gateway. Gateway errors, timeouts and rate limits do count.
+
+### Decision record
+
+Every attempt stores a `routing_decisions` row: strategy, candidates with their scores and stats snapshot, chosen gateway, the reason in one line, and whether the choice was an exploration pick. `GET /v1/payments/{id}/decision` returns these rows.
+
+### Performance budget
+
+Routing must add under 5 ms at p99. It reads only Redis counters and cached gateway config, never Postgres, on the hot path.
+
+## Failure semantics
+
+The central rule: a timeout is not a failure. A payment may fail over to another gateway only after the previous attempt is confirmed not charged. This section is the heart of the project; implement it test-first.
+
+### Idempotency, at two levels
+
+1. **Merchant to engine.** The `idempotency_keys` table stores merchant id, key, request hash, status and the stored response, with a unique constraint on (merchant id, key). Insert the key first inside a transaction, then do the work, then store the response.
+2. **Engine to gateway.** Every attempt has its own `attempt_id`, sent to the gateway as that gateway’s idempotency key. Retrying the same attempt on the same gateway can never create a second charge.
+
+### Unknown outcomes
+
+When a gateway call times out or returns a 5xx, the attempt moves to `unknown`. The status resolver then:
+
+1. queries the gateway’s status API with the `attempt_id`, using exponential backoff with full jitter;
+2. also accepts a webhook for that attempt, whichever arrives first;
+3. stops at a resolution deadline (for example 60 seconds).
+
+Only a confirmed `failed` or `not_found` result allows failover. If the deadline passes still unknown, the payment goes to `needs_review` and is never failed over automatically.
+
+### Late success after failover
+
+A gateway can report success after the engine has already failed over and captured on another gateway. The engine must detect this as a double charge, keep the first capture, refund the second (or void it if not yet settled), write both ledger movements, raise a `double_charge_detected` event and alert. This path must have a dedicated test.
+
+### Retry and failover policy
+
+| Failure class | Examples | Action |
+| --- | --- | --- |
+| Hard decline | insufficient funds, invalid card, risk block | Stop. Return failed to the merchant. Never fail over. |
+| Soft, definite | gateway rejects with a retryable code, rate limit | Fail over to the next candidate immediately |
+| Unknown | timeout, connection reset, 5xx | Resolve first; fail over only if confirmed not charged |
+| Config error | unsupported method, bad credentials | Mark gateway ineligible, alert, fail over |
+
+Limits: at most 3 attempts per payment, and a total time budget per payment.
+
+### Circuit breakers
+
+Each gateway × method pair has a breaker with three states. It opens when the error-plus-timeout rate over a rolling window crosses a threshold with a minimum sample size. After a cooldown it goes half-open and lets a small share of traffic probe the gateway, closing again when probes succeed. Breaker state lives in Redis so every API instance sees the same state.
+
+### Concurrency rules
+
+- Only one active attempt per payment. Enforce it with `SELECT … FOR UPDATE` on the payment row, or a version column with conditional updates.
+- Every state change is a conditional update (`UPDATE … WHERE state = <expected>`), so out-of-order events cannot move a payment backwards.
+- State changes and their events are written in one transaction to an `outbox_events` table. A worker publishes from the outbox, so no event is lost if a process crashes.
+
+### Inbound webhooks
+
+Verify the HMAC signature, store the raw event with a unique event id (duplicates are acknowledged and ignored), then apply it through the state machine. Webhooks may arrive late, twice or out of order; the state machine guards handle all three.
+
+### Invariants (always true, checked continuously)
+
+- A payment has at most one net capture after reversals.
+- The ledger balances: total debits equal total credits.
+- Every captured attempt has matching ledger entries.
+- A refund total never exceeds the captured amount.
+- No attempt stays `unknown` past its deadline without moving to `needs_review`.
+
+## Gateway simulator
+
+The simulator is a separate service that behaves like three real payment gateways, including their bad behaviour. Benchmarks are only as believable as the simulator, so build it carefully and make every run reproducible from a seed.
+
+Use invented gateway names (for example Alpha, Beta and Gamma), never real brands.
+
+### Gateway API (per simulated gateway)
+
+- `POST /charges` with an idempotency key: returns success, decline or error, after a simulated delay.
+- `GET /charges/{idempotency_key}`: returns the true status, including charges that succeeded but whose response was lost.
+- `POST /refunds` and `POST /voids`, both idempotent.
+- Signed webhooks back to the engine for every charge and refund event.
+- A daily settlement report (CSV) listing what the gateway believes it captured, used by reconciliation.
+
+### Configurable behaviour
+
+Each setting is per gateway and per method, and can be changed live through the scenario API.
+
+- Success rate, and the mix of hard declines versus gateway errors.
+- Latency distribution (log-normal, set by p50 and p99).
+- Timeout probability.
+- “Ghost success” probability: the charge succeeds but the response times out. This is the case that causes double charges.
+- Webhook behaviour: delay, drop rate, duplicate rate, out-of-order delivery.
+- Rate limits.
+- Fee schedule: percentage plus fixed fee, per method.
+- Per-bank outages for UPI and netbanking.
+
+### Scenarios
+
+Scenarios are versioned files in `bench/scenarios/`, each a timeline of config changes plus a traffic profile and a seed:
+
+- **steady:** all gateways healthy.
+- **degradation:** one gateway’s success rate drops sharply partway through, then recovers.
+- **flapping:** one gateway alternates between healthy and failing.
+- **bank outage:** one bank fails on UPI across every gateway (no gateway can fix it; routing must not thrash).
+- **ghost storm:** a high ghost-success rate on one gateway, to stress double-charge detection.
+- **cost tradeoff:** a cheaper gateway that is slightly less reliable, to test the cost-aware strategy.
+
+`POST /sim/scenarios/{name}/start` runs a scenario; the simulator exposes its ground truth (what really happened to every charge) for the invariant checker and the benchmark reports.
+
+## Ledger and reconciliation-lite
+
+Every money movement is recorded as balanced double-entry ledger lines, and a daily job checks the engine’s records against each gateway’s settlement report. Both exist to prove that no money is lost or duplicated.
+
+### Ledger
+
+- Accounts: `gateway_clearing:<gateway>`, `merchant_payable:<merchant>`, `fees_expense:<gateway>`, `refunds_payable:<merchant>`.
+- A capture of amount A with fee f writes: debit gateway clearing A − f (what the gateway will settle), debit fees expense f, credit merchant payable A. Debits and credits both total A. Document the chart of accounts in `DECISIONS.md`.
+- A refund or a double-charge reversal writes the opposite entries.
+- Ledger lines are immutable. Corrections are new lines, never edits.
+- Each journal entry is written in the same transaction as the state change that caused it.
+
+### Reconciliation-lite job
+
+The job runs daily (and on demand) per gateway:
+
+1. Load the gateway’s settlement CSV, idempotently by file checksum.
+2. Match each settlement row to an attempt by idempotency key.
+3. Classify every difference: missing in the engine, missing at the gateway, amount mismatch, status mismatch.
+4. Write each one to a `recon_exceptions` table, and show them in the dashboard.
+
+A ghost success that the status resolver missed shows up here as “missing in the engine.” This is the last safety net.
+
+## Observability and dashboard
+
+Every payment must be traceable end to end, from the merchant request through routing, gateway calls, webhooks and ledger writes. Every log line and span carries `payment_id` and `attempt_id`.
+
+### Metrics (Prometheus)
+
+| Metric | Labels | Used for |
+| --- | --- | --- |
+| `payments_total` | final state, method | Overall success rate |
+| `attempts_total` | gateway, method, bank, outcome | Success rate per bucket |
+| `attempt_latency_seconds` (histogram) | gateway, method | p50, p95, p99 latency |
+| `routing_decisions_total` | strategy, gateway, exploration | Traffic share per gateway |
+| `routing_latency_seconds` (histogram) | strategy | Checks the 5 ms p99 budget |
+| `breaker_state` | gateway, method | Breaker transitions over time |
+| `failovers_total` | from gateway, to gateway, reason | How often failover saves a payment |
+| `unknown_resolution_seconds` (histogram) | gateway, resolved by (poll or webhook) | How long unknown outcomes take |
+| `double_charges_detected_total` | gateway | Should stay near zero |
+| `cost_per_success_minor` | strategy | Fee cost of the strategy |
+
+### Tracing and logs
+
+OpenTelemetry spans for the API request, routing decision, each gateway call, status resolution and outbox publishing. Logs are structured JSON. Grafana shows the metrics and links to traces.
+
+### Dashboard (Next.js)
+
+- **Gateway health:** live success rate and latency per gateway and method, with breaker states.
+- **Routing share over time:** how traffic shifts when a gateway degrades. This is the demo screen.
+- **Payment explorer:** search a payment, see its attempt timeline, the routing decision with scores, webhooks received and ledger lines.
+- **Exceptions:** `needs_review` payments, double-charge detections and reconciliation exceptions.
+- **Scenario control:** start a simulator scenario and watch the system react.
+
+## Testing, chaos and benchmarks
+
+The project’s credibility rests on this section: tests that prove correctness under failure, and benchmarks with honest methodology that anyone can rerun.
+
+### Test layers
+
+- **Unit:** routing scoring, Thompson sampling bounds, failure classification, fee calculation, money arithmetic.
+- **Property-based (jqwik):** generate random sequences of gateway responses, webhooks (late, duplicated, reordered) and crashes, and assert that the state machine never breaks an invariant.
+- **Integration (Testcontainers):** the real API, worker, Postgres, Redis and simulator together.
+- **Contract:** each gateway adapter against the simulator’s API.
+
+### Chaos tests (must exist and pass)
+
+1. Kill the API process mid-attempt; on restart, the payment resolves correctly.
+2. Kill the worker while it is publishing from the outbox; no event is lost or applied twice.
+3. Ghost success: the charge succeeds but the response is lost; the engine must not fail over until the status is confirmed.
+4. Late success after failover: the double charge is detected and reversed.
+5. Duplicate and out-of-order webhooks: no state regression.
+6. Redis restart: routing falls back safely (static priority), and nothing corrupts.
+7. Two concurrent requests with the same idempotency key: exactly one does the work.
+
+### Invariant checker
+
+A job compares the engine’s database with the simulator’s ground truth after every test run and benchmark. It asserts every invariant in the failure semantics section, and any violation fails the run.
+
+### Benchmarks
+
+1. **Strategy comparison by replay.** Run the same seeded scenario with each strategy (static, success rate, cost aware) and compare overall success rate, success rate during degradation, cost per successful payment, and failovers per 1,000 payments.
+2. **Throughput and latency.** k6 load test: sustained payments per second at a fixed p99 latency target, and the routing overhead alone.
+3. **Recovery.** Time from a gateway degrading to traffic shifting away, and from recovery to traffic returning.
+
+Record every result in `docs/RESULTS.md` with the scenario file, seed, hardware or cloud instance size, commit hash and command used. Report what was measured, including results where a strategy did worse.
+
+## Cloud infrastructure and deployment
+
+The system deploys to AWS with Terraform, is built and released by GitHub Actions, and is torn down with one command after demos and benchmarks to keep costs low.
+
+### AWS resources (Terraform modules in `infra/terraform/`)
+
+| Resource | Service | Notes |
+| --- | --- | --- |
+| Network | VPC across 2 availability zones | Public subnets for the load balancer, private subnets for services and data |
+| Services | ECS on Fargate | api, worker, simulator, dashboard; api and worker scale on CPU and queue depth |
+| Entry | Application Load Balancer | HTTPS; routes the API and dashboard |
+| Database | RDS PostgreSQL | Single-AZ to save cost; note in `DECISIONS.md` that production would use Multi-AZ |
+| Fast state | ElastiCache for Redis | Or Redis on Fargate if cost matters more; record the choice |
+| Queues | Amazon SQS, each with a dead-letter queue | Outbox events, status resolution, merchant webhooks |
+| Secrets | AWS Secrets Manager | Database credentials, API keys, webhook signing secrets |
+| Images | Amazon ECR | One repository per service |
+| Monitoring | CloudWatch logs and alarms, plus Prometheus and Grafana | Alarms on error rate, queue age, double-charge detections |
+
+### CI/CD (GitHub Actions)
+
+1. On every pull request: lint, type-check, unit and property tests, integration tests with Testcontainers, `terraform plan`.
+2. On merge to main: build and push images to ECR, run database migrations, deploy to ECS with a rolling update, run a smoke test.
+3. `terraform apply` needs a manual approval step.
+4. The chaos and invariant suites run nightly and on demand.
+
+### Cost control
+
+- An AWS Budgets alarm at a low monthly limit.
+- `make down` destroys the stack; `make up-cloud` recreates it.
+- Run cloud load tests in short sessions, then destroy.
+- Local `docker compose` mirrors the cloud setup, so most work never touches AWS.
+
+## Build phases
+
+Build in ten phases, in order. Each phase ends with working, tested code and a short explainer in `docs/learn/`. Do not start a phase until the previous one meets its exit check.
+
+1. **Foundations.** Monorepo, docker compose (Postgres, Redis, services), CI with lint, type-check and tests, migrations, health endpoints, logging and tracing setup.
+   - Exit: `make up` and `make test` work from a fresh clone.
+2. **Simulator.** Three gateways with the full configurable behaviour, ground-truth endpoint and scenario runner.
+   - Exit: a seeded scenario produces identical results on two runs.
+3. **Core flow, single gateway.** Payments API, merchant idempotency, state machine, attempts with gateway idempotency keys, outbox, inbound webhooks.
+   - Exit: idempotency and webhook tests pass, including duplicates and reordering.
+4. **Failure semantics, multiple gateways.** Unknown-outcome resolution, failure classification, failover, late-success detection and reversal, circuit breakers.
+   - Exit: chaos tests 3, 4, 5 and 7 pass.
+5. **Routing engine.** Sliding-window stats in Redis, the three strategies, Thompson sampling, decision records, the explain endpoint.
+   - Exit: in the degradation scenario, traffic visibly shifts away and back.
+6. **Ledger and reconciliation-lite.** Double-entry journal, refunds, settlement CSV ingestion, exceptions table.
+   - Exit: the ledger balances after every scenario, and an injected mismatch is caught.
+7. **Observability and dashboard.** Metrics, Grafana dashboards, the Next.js dashboard screens.
+   - Exit: a degradation scenario can be demoed live from the dashboard.
+8. **Hardening.** Property-based tests, remaining chaos tests, invariant checker wired into every run.
+   - Exit: all chaos tests pass and the invariant checker reports zero violations.
+9. **Benchmarks.** Strategy replay comparison, k6 load tests, recovery timing; write `docs/RESULTS.md`.
+   - Exit: every number is reproducible from a documented command.
+10. **Cloud and docs.** Terraform stack, CD pipeline, cost controls; final README, `ARCHITECTURE.md`, `DECISIONS.md`, a 2-minute demo script.
+    - Exit: deploy from scratch, run a scenario in the cloud, tear down with `make down`.
+
+## Acceptance criteria and metrics to report
+
+The project is done when every box below is ticked and the headline numbers are measured and written in `docs/RESULTS.md`.
+
+### Acceptance criteria
+
+- [ ] Zero invariant violations across all scenarios and chaos tests.
+- [ ] No double charge survives: every injected late success is detected and reversed.
+- [ ] No failover ever happens on an unconfirmed attempt.
+- [ ] Adaptive routing beats static routing on success rate in the degradation scenario.
+- [ ] Routing adds under 5 ms at p99.
+- [ ] Every payment’s routing decision can be explained through the API and the dashboard.
+- [ ] The full stack deploys to AWS from scratch with Terraform and tears down with one command.
+- [ ] Every benchmark number is reproducible from a documented command and seed.
+
+### Headline numbers to measure
+
+| Number | How it is measured |
+| --- | --- |
+| Success-rate uplift during degradation | Adaptive versus static, same seeded scenario |
+| Cost per successful payment | Cost-aware versus success-rate strategy, cost-tradeoff scenario |
+| Sustained throughput at a p99 latency target | k6 against the local or cloud stack, instance size stated |
+| Routing overhead at p99 | `routing_latency_seconds` histogram |
+| Time to shift traffic after degradation | From scenario event to traffic share dropping, from metrics |
+| Double charges caught | Ghost-storm scenario: injected versus detected and reversed |
+
+### Resume bullets (fill in the measured numbers)
+
+- Built a Java 21 / Spring Boot payment orchestration engine routing across 3 gateways with Thompson-sampling success-rate routing; raised success rate from X% to Y% during a simulated gateway degradation.
+- Designed timeout-safe failover with two-level idempotency and status resolution, achieving zero double charges across Z chaos-tested payments, with automatic reversal of late successes.
+- Sustained N payments/s at P ms p99 on AWS ECS (Terraform, GitHub Actions CI/CD), with OpenTelemetry tracing and a live routing dashboard.
+
+## Instructions for Claude Code
+
+Export this doc as Markdown, save it as `docs/SPEC.md` in the repo, and add a short `CLAUDE.md` at the repo root that points to it and repeats the rules below.
+
+### How to work
+
+1. Work one build phase at a time, in order. At the start of each phase, propose a short plan (files, interfaces, tests) and wait for approval before writing code.
+2. Write the tests for failure semantics before the implementation, and keep them failing until the code makes them pass.
+3. Never weaken or skip a failing test to make it pass. If a test seems wrong, explain why and ask.
+4. Ask before deviating from this spec: changing the stack, dropping a requirement, or adding a dependency not listed here.
+5. Keep each commit small and focused, with a clear message.
+
+### Teaching rules (the owner must be able to defend every decision in interviews)
+
+- Record every significant choice in `docs/DECISIONS.md`: the problem, the options considered, the choice, and the tradeoff accepted.
+- At the end of each phase, write a plain-language explainer in `docs/learn/` covering what was built, why it works, and what could go wrong.
+- Before implementing the hardest pieces (unknown-outcome resolution, late-success reversal, the state machine guards, Thompson sampling), walk through the design with the owner first and explain it in simple terms.
+- Add comments in code only where the reasoning is not obvious, especially around concurrency and idempotency.
+
+### Honesty rules
+
+- Never invent or estimate benchmark numbers. Every number in `RESULTS.md` comes from a run with a recorded command, seed and commit.
+- Report bad results too, such as a strategy that loses in a scenario.
+- Use only simulated gateways with invented names. No real payment providers, no real card data, no real money.
+
+### Code conventions
+
+- Java 21 and Spring Boot 3 for the core services. Use records for value objects and sealed interfaces for outcomes (a gateway result is `Success`, `Declined`, `Failed` or `Unknown`), so the compiler forces every case to be handled.
+- Money as `long` minor units with an explicit currency, never `double` or `float`.
+- Domain logic lives in `libs/core` and `libs/routing` as plain Java, with no Spring or database code, so it can be unit-tested in isolation.
+- Every state transition and lock is explicit SQL; never rely on JPA or Hibernate dirty checking for payment state.
+- Every outbound HTTP call has explicit connect and read timeouts.
+- Validate every external input: Jakarta Bean Validation in Java, Zod in the TypeScript apps (strict mode).
+- All timestamps in UTC (`Instant`). IDs as UUIDv7.
