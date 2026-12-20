@@ -1,6 +1,6 @@
 # Works from Git Bash, PowerShell or Linux with GNU make installed.
 ifeq ($(OS),Windows_NT)
-GRADLEW := gradlew.bat
+GRADLEW := "$(CURDIR)/gradlew.bat"
 else
 GRADLEW := ./gradlew
 endif
