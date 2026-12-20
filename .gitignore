@@ -1,0 +1,21 @@
+# Build output
+build/
+.gradle/
+out/
+node_modules/
+dist/
+.next/
+*.tsbuildinfo
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+# Local env and secrets
+.env
+.env.*
+!.env.example
+*.tfstate*
+.terraform/
+# Tooling
+.claude/settings.local.json
