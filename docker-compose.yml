@@ -1,0 +1,111 @@
+# Local stack. `make up` builds and starts everything and waits until it is healthy.
+name: payment-orchestrator
+
+x-java-service: &java-service
+  build:
+    context: .
+    dockerfile: services/Dockerfile
+  environment: &java-env
+    DB_URL: jdbc:postgresql://postgres:5432/payorch
+    DB_USER: payorch
+    DB_PASSWORD: payorch
+    REDIS_HOST: redis
+    # No trace backend yet (Phase 7), so exporters are off. The agent still adds trace_id to logs.
+    OTEL_TRACES_EXPORTER: none
+    OTEL_METRICS_EXPORTER: none
+    OTEL_LOGS_EXPORTER: none
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: payorch
+      POSTGRES_USER: payorch
+      POSTGRES_PASSWORD: payorch
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payorch -d payorch"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: applies db/migrations, then exits. The services start only after it succeeds.
+  migrate:
+    image: flyway/flyway:11
+    command: -url=jdbc:postgresql://postgres:5432/payorch -user=payorch -password=payorch -connectRetries=10 migrate
+    volumes:
+      - ./db/migrations:/flyway/sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  payments-api:
+    <<: *java-service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: payments-api
+    environment:
+      <<: *java-env
+      OTEL_SERVICE_NAME: payments-api
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  payments-worker:
+    <<: *java-service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: payments-worker
+    environment:
+      <<: *java-env
+      OTEL_SERVICE_NAME: payments-worker
+    ports:
+      - "8081:8081"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  simulator:
+    build:
+      context: .
+      dockerfile: simulator/Dockerfile
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

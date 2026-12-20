@@ -1,0 +1,47 @@
+# Works from Git Bash, PowerShell or Linux with GNU make installed.
+ifeq ($(OS),Windows_NT)
+GRADLEW := gradlew.bat
+else
+GRADLEW := ./gradlew
+endif
+# corepack ships with Node, so nobody needs a global pnpm install.
+PNPM ?= corepack pnpm
+
+.PHONY: up down test test-java test-ts fmt logs ps clean bench deploy up-cloud
+
+up: ## Build and start the whole local stack; returns when every service is healthy
+	docker compose up -d --build --wait
+
+down: ## Stop the local stack and delete its data volume
+	docker compose down -v
+
+logs: ## Follow logs of all services
+	docker compose logs -f
+
+ps: ## Show service status
+	docker compose ps
+
+test: test-java test-ts ## Lint + type-check + all tests (Java needs Docker for Testcontainers)
+
+test-java:
+	$(GRADLEW) check
+
+test-ts:
+	$(PNPM) install --frozen-lockfile
+	$(PNPM) -r run lint
+	$(PNPM) -r run typecheck
+	$(PNPM) -r run test
+
+fmt: ## Auto-format Java and TypeScript
+	$(GRADLEW) spotlessApply
+	$(PNPM) exec prettier --write .
+
+clean:
+	$(GRADLEW) clean
+
+# Later phases. They fail loudly instead of pretending to work.
+bench:
+	@echo "make bench arrives in Phase 9" && exit 1
+
+deploy up-cloud:
+	@echo "AWS deploy arrives in Phase 10" && exit 1

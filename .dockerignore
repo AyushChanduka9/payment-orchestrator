@@ -1,0 +1,8 @@
+.git
+.gradle
+**/build
+**/node_modules
+**/dist
+.idea
+.vscode
+docs
