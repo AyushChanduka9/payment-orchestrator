@@ -1,0 +1,3 @@
+packages:
+  - simulator
+  # dashboard/ joins this list in Phase 7

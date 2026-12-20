@@ -1,0 +1,10 @@
+{
+  "name": "payment-orchestrator",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "engines": { "node": ">=22" },
+  "pnpm": { "onlyBuiltDependencies": ["esbuild"] },
+  "scripts": {
+    "format": "prettier --write ."
+  }
+}
