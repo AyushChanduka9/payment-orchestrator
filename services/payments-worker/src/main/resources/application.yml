@@ -1,0 +1,40 @@
+spring:
+  application:
+    name: payments-worker
+  threads:
+    virtual:
+      enabled: true # one virtual thread per request: slow gateway calls will not exhaust a thread pool
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/payorch}
+    username: ${DB_USER:payorch}
+    password: ${DB_PASSWORD:payorch}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # Explicit timeout so Redis can never stall a payment forever. 500ms was too tight for the
+      # very first (cold) connection, so it is 2s for now; Phase 5 tunes it with measurements.
+      timeout: 2s
+
+server:
+  port: ${PORT:8081}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+  health:
+    readinessstate:
+      enabled: true
+
+logging:
+  structured:
+    format:
+      console: ecs # one JSON object per line; MDC keys (payment_id, attempt_id, trace_id) are included
