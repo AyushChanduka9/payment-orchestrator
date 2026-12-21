@@ -1,0 +1,134 @@
+{
+  "name": "flapping",
+  "version": 1,
+  "description": "Beta alternates between healthy and failing every 60 seconds.",
+  "seed": 7,
+  "durationSec": 600,
+  "gateways": {},
+  "timeline": [
+    {
+      "atSec": 60,
+      "gateway": "beta",
+      "patch": {
+        "methods": {
+          "card": {
+            "successRate": 0.2
+          },
+          "upi": {
+            "successRate": 0.2
+          },
+          "netbanking": {
+            "successRate": 0.2
+          }
+        }
+      }
+    },
+    {
+      "atSec": 120,
+      "gateway": "beta",
+      "reset": true
+    },
+    {
+      "atSec": 180,
+      "gateway": "beta",
+      "patch": {
+        "methods": {
+          "card": {
+            "successRate": 0.2
+          },
+          "upi": {
+            "successRate": 0.2
+          },
+          "netbanking": {
+            "successRate": 0.2
+          }
+        }
+      }
+    },
+    {
+      "atSec": 240,
+      "gateway": "beta",
+      "reset": true
+    },
+    {
+      "atSec": 300,
+      "gateway": "beta",
+      "patch": {
+        "methods": {
+          "card": {
+            "successRate": 0.2
+          },
+          "upi": {
+            "successRate": 0.2
+          },
+          "netbanking": {
+            "successRate": 0.2
+          }
+        }
+      }
+    },
+    {
+      "atSec": 360,
+      "gateway": "beta",
+      "reset": true
+    },
+    {
+      "atSec": 420,
+      "gateway": "beta",
+      "patch": {
+        "methods": {
+          "card": {
+            "successRate": 0.2
+          },
+          "upi": {
+            "successRate": 0.2
+          },
+          "netbanking": {
+            "successRate": 0.2
+          }
+        }
+      }
+    },
+    {
+      "atSec": 480,
+      "gateway": "beta",
+      "reset": true
+    },
+    {
+      "atSec": 540,
+      "gateway": "beta",
+      "patch": {
+        "methods": {
+          "card": {
+            "successRate": 0.2
+          },
+          "upi": {
+            "successRate": 0.2
+          },
+          "netbanking": {
+            "successRate": 0.2
+          }
+        }
+      }
+    }
+  ],
+  "traffic": {
+    "phases": [
+      {
+        "fromSec": 0,
+        "ratePerSec": 20
+      }
+    ],
+    "methodMix": {
+      "card": 0.5,
+      "upi": 0.35,
+      "netbanking": 0.15
+    },
+    "amount": {
+      "minMinor": 10000,
+      "maxMinor": 500000
+    },
+    "currency": "INR",
+    "refundRate": 0.02
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "name": "bank-outage",
+  "version": 1,
+  "description": "UPI payments from bank ARKB fail on every gateway from 150s to 450s. No gateway can fix it; routing must not thrash.",
+  "seed": 11,
+  "durationSec": 600,
+  "gateways": {},
+  "timeline": [
+    {
+      "atSec": 150,
+      "gateway": "alpha",
+      "patch": {
+        "methods": {
+          "upi": {
+            "outageBanks": [
+              "ARKB"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "atSec": 450,
+      "gateway": "alpha",
+      "reset": true
+    },
+    {
+      "atSec": 150,
+      "gateway": "beta",
+      "patch": {
+        "methods": {
+          "upi": {
+            "outageBanks": [
+              "ARKB"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "atSec": 450,
+      "gateway": "beta",
+      "reset": true
+    },
+    {
+      "atSec": 150,
+      "gateway": "gamma",
+      "patch": {
+        "methods": {
+          "upi": {
+            "outageBanks": [
+              "ARKB"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "atSec": 450,
+      "gateway": "gamma",
+      "reset": true
+    }
+  ],
+  "traffic": {
+    "phases": [
+      {
+        "fromSec": 0,
+        "ratePerSec": 20
+      }
+    ],
+    "methodMix": {
+      "card": 0.5,
+      "upi": 0.35,
+      "netbanking": 0.15
+    },
+    "amount": {
+      "minMinor": 10000,
+      "maxMinor": 500000
+    },
+    "currency": "INR",
+    "refundRate": 0.02
+  }
+}

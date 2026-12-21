@@ -1,0 +1,62 @@
+{
+  "name": "cost-tradeoff",
+  "version": 1,
+  "description": "Beta is cheaper (0.5% fee) but less reliable (93%) on cards; Alpha and Gamma are 97% reliable at 2% + 2.00. For small payments the cheap gateway has the better expected value.",
+  "seed": 21,
+  "durationSec": 300,
+  "gateways": {
+    "alpha": {
+      "methods": {
+        "card": {
+          "successRate": 0.97,
+          "fees": {
+            "bps": 200,
+            "fixedMinor": 200
+          }
+        }
+      }
+    },
+    "beta": {
+      "methods": {
+        "card": {
+          "successRate": 0.93,
+          "fees": {
+            "bps": 50,
+            "fixedMinor": 0
+          }
+        }
+      }
+    },
+    "gamma": {
+      "methods": {
+        "card": {
+          "successRate": 0.97,
+          "fees": {
+            "bps": 200,
+            "fixedMinor": 200
+          }
+        }
+      }
+    }
+  },
+  "timeline": [],
+  "traffic": {
+    "phases": [
+      {
+        "fromSec": 0,
+        "ratePerSec": 20
+      }
+    ],
+    "methodMix": {
+      "card": 1,
+      "upi": 0,
+      "netbanking": 0
+    },
+    "amount": {
+      "minMinor": 20000,
+      "maxMinor": 200000
+    },
+    "currency": "INR",
+    "refundRate": 0.02
+  }
+}

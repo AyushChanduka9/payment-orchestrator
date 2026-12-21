@@ -1,0 +1,54 @@
+{
+  "name": "degradation",
+  "version": 1,
+  "description": "Alpha's success rate collapses at 200s (with extra timeouts), then recovers at 400s.",
+  "seed": 42,
+  "durationSec": 600,
+  "gateways": {},
+  "timeline": [
+    {
+      "atSec": 200,
+      "gateway": "alpha",
+      "patch": {
+        "methods": {
+          "card": {
+            "successRate": 0.35,
+            "timeoutProb": 0.1
+          },
+          "upi": {
+            "successRate": 0.35,
+            "timeoutProb": 0.1
+          },
+          "netbanking": {
+            "successRate": 0.35,
+            "timeoutProb": 0.1
+          }
+        }
+      }
+    },
+    {
+      "atSec": 400,
+      "gateway": "alpha",
+      "reset": true
+    }
+  ],
+  "traffic": {
+    "phases": [
+      {
+        "fromSec": 0,
+        "ratePerSec": 20
+      }
+    ],
+    "methodMix": {
+      "card": 0.5,
+      "upi": 0.35,
+      "netbanking": 0.15
+    },
+    "amount": {
+      "minMinor": 10000,
+      "maxMinor": 500000
+    },
+    "currency": "INR",
+    "refundRate": 0.02
+  }
+}

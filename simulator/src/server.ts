@@ -1,10 +1,36 @@
 import Fastify, { type FastifyInstance } from 'fastify';
+import { RealClock } from './core/clock.js';
+import { HttpWebhookSink } from './gateway/webhooks.js';
+import { gatewayRoutes } from './routes/gateway.js';
+import { simRoutes } from './routes/sim.js';
+import { DEV_SECRETS } from './scenario/runner.js';
+import { Simulator } from './simulator.js';
 
-// Phase 1 only exposes /health. The three simulated gateways and the scenario runner arrive in Phase 2.
-export function buildServer(): FastifyInstance {
-  const app = Fastify({ logger: { level: process.env['LOG_LEVEL'] ?? 'info' } });
+export interface ServerOptions {
+  sim?: Simulator;
+  scenarioDir?: string;
+  seed?: number;
+  /** Where signed webhooks are sent (`${base}/${gateway}/webhooks`). Unset => webhooks are off. */
+  webhookBaseUrl?: string;
+  logger?: boolean;
+}
+
+export function buildServer(opts: ServerOptions = {}): FastifyInstance {
+  const app = Fastify({
+    logger: opts.logger === false ? false : { level: process.env['LOG_LEVEL'] ?? 'info' },
+  });
+  const sim =
+    opts.sim ??
+    new Simulator({
+      seed: opts.seed ?? 1,
+      clock: new RealClock(),
+      sink: opts.webhookBaseUrl ? new HttpWebhookSink() : null,
+      webhookBaseUrl: opts.webhookBaseUrl ?? '',
+      webhookSecrets: DEV_SECRETS,
+    });
 
   app.get('/health', () => ({ status: 'UP', service: 'simulator' }));
-
+  gatewayRoutes(app, sim);
+  simRoutes(app, sim, opts.scenarioDir ?? '../bench/scenarios');
   return app;
 }

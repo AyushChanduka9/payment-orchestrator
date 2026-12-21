@@ -14,7 +14,7 @@ describe('simulator server', () => {
 
 describe('config', () => {
   it('uses defaults', () => {
-    expect(loadConfig({})).toEqual({ PORT: 4000, HOST: '0.0.0.0' });
+    expect(loadConfig({})).toMatchObject({ PORT: 4000, HOST: '0.0.0.0', SIM_SEED: 1 });
   });
 
   it('rejects an invalid port', () => {

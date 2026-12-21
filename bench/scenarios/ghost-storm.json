@@ -1,0 +1,80 @@
+{
+  "name": "ghost-storm",
+  "version": 1,
+  "description": "Gamma loses 25% of responses AFTER charging (ghost success), has 5% late completions, a flaky status API and unreliable webhooks, from 100s to 400s.",
+  "seed": 99,
+  "durationSec": 500,
+  "gateways": {},
+  "timeline": [
+    {
+      "atSec": 100,
+      "gateway": "gamma",
+      "patch": {
+        "methods": {
+          "card": {
+            "ghostProb": 0.25,
+            "lateCompletion": {
+              "prob": 0.05,
+              "delayMs": {
+                "min": 5000,
+                "max": 20000
+              }
+            },
+            "statusApiErrorRate": 0.1
+          },
+          "upi": {
+            "ghostProb": 0.25,
+            "lateCompletion": {
+              "prob": 0.05,
+              "delayMs": {
+                "min": 5000,
+                "max": 20000
+              }
+            },
+            "statusApiErrorRate": 0.1
+          },
+          "netbanking": {
+            "ghostProb": 0.25,
+            "lateCompletion": {
+              "prob": 0.05,
+              "delayMs": {
+                "min": 5000,
+                "max": 20000
+              }
+            },
+            "statusApiErrorRate": 0.1
+          }
+        },
+        "webhook": {
+          "dropRate": 0.3,
+          "dupRate": 0.1,
+          "reorderWindowMs": 2000
+        }
+      }
+    },
+    {
+      "atSec": 400,
+      "gateway": "gamma",
+      "reset": true
+    }
+  ],
+  "traffic": {
+    "phases": [
+      {
+        "fromSec": 0,
+        "ratePerSec": 20
+      }
+    ],
+    "methodMix": {
+      "card": 0.5,
+      "upi": 0.35,
+      "netbanking": 0.15
+    },
+    "amount": {
+      "minMinor": 10000,
+      "maxMinor": 500000
+    },
+    "currency": "INR",
+    "refundRate": 0.02
+  }
+}
