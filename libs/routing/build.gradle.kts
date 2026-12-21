@@ -1,1 +1,4 @@
-// Plain Java on purpose: no Spring, no database. The ArchitectureTest fails the build if that changes.
+// Plain Java on purpose; PlainJavaTest enforces it.
+dependencies {
+    api(project(":libs:core"))
+}

@@ -1,0 +1,56 @@
+package dev.payorch.gateway;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.payorch.core.GatewayResult;
+import dev.payorch.core.GatewayResult.Failed;
+
+/**
+ * Turns an HTTP status and body into a {@link GatewayResult}.
+ *
+ * <p>The principle: only EXPLICIT evidence says "not charged". A 201 we cannot parse, a 5xx, a 202
+ * "pending", a status we have never seen: all {@code Unknown}, because a real gateway can charge
+ * and still answer badly. Unknown leads to resolving, never to blind failover.
+ */
+public final class ResponseClassifier {
+  private static final ObjectMapper JSON = new ObjectMapper();
+
+  private ResponseClassifier() {}
+
+  public static GatewayResult classify(int status, String body) {
+    JsonNode json = parse(body);
+    return switch (status) {
+      case 201 -> success(json);
+      case 402 -> new GatewayResult.Declined(text(json, "code", "declined"));
+      case 429 -> new Failed(Failed.Kind.SOFT, "rate_limited");
+      case 400, 401, 403 -> new Failed(Failed.Kind.CONFIG, text(json, "error.code", "bad_request"));
+      default -> new GatewayResult.Unknown("http_" + status);
+    };
+  }
+
+  private static GatewayResult success(JsonNode json) {
+    if (json == null
+        || !"succeeded".equals(text(json, "status", ""))
+        || !json.path("gateway_ref").isTextual()) {
+      return new GatewayResult.Unknown("unparseable_success");
+    }
+    return new GatewayResult.Success(
+        json.get("gateway_ref").asText(), json.path("fee_minor").asLong(0));
+  }
+
+  private static JsonNode parse(String body) {
+    try {
+      return body == null || body.isBlank() ? null : JSON.readTree(body);
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
+  private static String text(JsonNode json, String path, String fallback) {
+    JsonNode node = json;
+    for (String part : path.split("\\.")) {
+      node = node == null ? null : node.get(part);
+    }
+    return node != null && node.isTextual() ? node.asText() : fallback;
+  }
+}
