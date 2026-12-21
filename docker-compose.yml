@@ -99,6 +99,13 @@ services:
     build:
       context: .
       dockerfile: simulator/Dockerfile
+    environment:
+      SIM_SEED: "1"
+      SCENARIO_DIR: /app/bench/scenarios
+      # Webhooks to the engine are switched on in Phase 3, when the engine has an endpoint:
+      # SIM_WEBHOOK_BASE_URL: http://payments-api:8080/v1/gateways
+    volumes:
+      - ./bench/scenarios:/app/bench/scenarios:ro
     ports:
       - "4000:4000"
     healthcheck:

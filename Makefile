@@ -7,7 +7,7 @@ endif
 # corepack ships with Node, so nobody needs a global pnpm install.
 PNPM ?= corepack pnpm
 
-.PHONY: up down test test-java test-ts fmt logs ps clean bench deploy up-cloud
+.PHONY: up down test test-java test-ts fmt logs ps clean bench deploy up-cloud sim-run sim-hash
 
 up: ## Build and start the whole local stack; returns when every service is healthy
 	docker compose up -d --build --wait
@@ -35,6 +35,15 @@ test-ts:
 fmt: ## Auto-format Java and TypeScript
 	$(GRADLEW) spotlessApply
 	$(PNPM) exec prettier --write .
+
+SCENARIO ?= degradation
+SEED ?= 42
+
+sim-run: ## Run a scenario headless in virtual time and print the full summary (make sim-run SCENARIO=steady SEED=1)
+	$(PNPM) --filter simulator run scenario $(SCENARIO) --seed $(SEED)
+
+sim-hash: ## Print only the ground-truth hash. Run it twice: identical runs print identical hashes
+	$(PNPM) --filter simulator run scenario $(SCENARIO) --seed $(SEED) --hash-only
 
 clean:
 	$(GRADLEW) clean
