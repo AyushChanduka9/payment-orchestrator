@@ -130,7 +130,7 @@ public class PaymentService {
   }
 
   /** Moves the payment forward until it is settled, parked in resolving, or finished. */
-  void drive(UUID paymentId) {
+  public void drive(UUID paymentId) {
     for (int step = 0; step < 10; step++) {
       PaymentRow p = payments.find(paymentId).orElseThrow();
       switch (p.state()) {

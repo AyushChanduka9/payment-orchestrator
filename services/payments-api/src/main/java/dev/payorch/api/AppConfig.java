@@ -7,6 +7,7 @@ import dev.payorch.api.payment.JdbcOutcomeApplier;
 import dev.payorch.api.payment.OutcomeApplier;
 import dev.payorch.api.payment.PaymentRepository;
 import dev.payorch.api.payment.PaymentService;
+import dev.payorch.api.webhook.WebhookService;
 import dev.payorch.core.PaymentMethod;
 import dev.payorch.gateway.SimulatedGatewayClient;
 import dev.payorch.routing.Router;
@@ -74,5 +75,16 @@ class AppConfig {
       Router router,
       GatewayClients gateways) {
     return new PaymentService(tx, jdbc, payments, keys, applier, router, gateways);
+  }
+
+  /** Shared secrets per gateway. The defaults are the simulator's published dev secrets. */
+  @Bean
+  WebhookService webhookService(
+      @Value("${payorch.gateways.alpha.webhook-secret:whsec_alpha_dev}") String alphaSecret,
+      JdbcTemplate jdbc,
+      TransactionTemplate tx,
+      OutcomeApplier applier,
+      PaymentService payments) {
+    return new WebhookService(Map.of("alpha", alphaSecret), jdbc, tx, applier, payments);
   }
 }
