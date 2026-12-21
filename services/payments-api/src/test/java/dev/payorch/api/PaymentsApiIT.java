@@ -6,15 +6,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.payorch.api.gateway.GatewayClients;
+import dev.payorch.api.support.Gateways;
 import dev.payorch.api.support.ScriptedGateway;
 import dev.payorch.core.GatewayResult;
+import dev.payorch.engine.GatewayClients;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -47,14 +47,14 @@ class PaymentsApiIT {
   @TestConfiguration
   static class Fakes {
     @Bean
-    ScriptedGateway scriptedGateway() {
-      return new ScriptedGateway();
+    Gateways gateways() {
+      return new Gateways();
     }
 
     @Bean
     @Primary
-    GatewayClients fakeGatewayClients(ScriptedGateway g) {
-      return new GatewayClients(Map.of("alpha", g));
+    GatewayClients fakeGatewayClients(Gateways g) {
+      return g.clients();
     }
   }
 
@@ -68,11 +68,13 @@ class PaymentsApiIT {
   }
 
   @Autowired TestRestTemplate http;
-  @Autowired ScriptedGateway gateway;
+  @Autowired Gateways gateways;
+  ScriptedGateway gateway; // alpha: the first choice
 
   @BeforeEach
   void reset() {
-    gateway.reset();
+    gateways.reset();
+    gateway = gateways.alpha;
   }
 
   // ---- helpers -------------------------------------------------------------------------------
@@ -214,16 +216,37 @@ class PaymentsApiIT {
     assertThat(p.get("failure_reason").asText()).isEqualTo("declined");
     assertThat(p.at("/attempts/0/state").asText()).isEqualTo("declined");
     assertThat(gateway.calls).hasSize(1);
+    assertThat(gateways.beta.calls).isEmpty(); // a hard decline never fails over
   }
 
   @Test
-  void aDefiniteGatewayFailureWithNothingElseToTryFailsThePayment() throws Exception {
-    gateway.behaviour =
+  void aDefiniteGatewayFailureFailsOverToTheNextGatewayAndTheMerchantNeverSeesIt()
+      throws Exception {
+    gateways.alpha.behaviour =
         c -> new GatewayResult.Failed(GatewayResult.Failed.Kind.SOFT, "rate_limited");
+    JsonNode p = json(post("k-" + UUID.randomUUID(), body(ref())));
+    assertThat(p.get("state").asText()).isEqualTo("captured");
+    assertThat(p.at("/attempts/0/gateway").asText()).isEqualTo("alpha");
+    assertThat(p.at("/attempts/0/state").asText()).isEqualTo("failed");
+    assertThat(p.at("/attempts/1/gateway").asText()).isEqualTo("beta");
+    assertThat(p.at("/attempts/1/state").asText()).isEqualTo("succeeded");
+    assertThat(gateways.alpha.calls).hasSize(1);
+    assertThat(gateways.beta.calls).hasSize(1);
+    assertThat(gateways.gamma.calls).isEmpty();
+  }
+
+  @Test
+  void whenEveryGatewayFailsDefinitelyThePaymentFailsAfterAtMostThreeAttempts() throws Exception {
+    for (var g : List.of(gateways.alpha, gateways.beta, gateways.gamma)) {
+      g.behaviour = c -> new GatewayResult.Failed(GatewayResult.Failed.Kind.SOFT, "rate_limited");
+    }
     JsonNode p = json(post("k-" + UUID.randomUUID(), body(ref())));
     assertThat(p.get("state").asText()).isEqualTo("failed");
     assertThat(p.get("failure_reason").asText()).isEqualTo("no_gateway_available");
-    assertThat(gateway.calls).hasSize(1); // the only gateway was already tried
+    assertThat(p.get("attempts")).hasSize(3);
+    assertThat(gateways.alpha.calls).hasSize(1);
+    assertThat(gateways.beta.calls).hasSize(1);
+    assertThat(gateways.gamma.calls).hasSize(1);
   }
 
   @Test
@@ -242,7 +265,8 @@ class PaymentsApiIT {
     JsonNode p = json(r);
     assertThat(p.get("state").asText()).isEqualTo("resolving");
     assertThat(p.at("/attempts/0/state").asText()).isEqualTo("unknown");
-    assertThat(gateway.calls).hasSize(1); // no blind retry, no failover
+    assertThat(gateway.calls).hasSize(1); // no blind retry...
+    assertThat(gateways.beta.calls).isEmpty(); // ...and no failover while the charge is in doubt
     assertThat(outbox(p.get("id").asText(), "payment.resolving")).isEqualTo(1);
   }
 

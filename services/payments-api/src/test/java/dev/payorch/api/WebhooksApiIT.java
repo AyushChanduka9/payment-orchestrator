@@ -7,14 +7,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.payorch.api.gateway.GatewayClients;
+import dev.payorch.api.support.Gateways;
 import dev.payorch.api.support.ScriptedGateway;
 import dev.payorch.core.GatewayResult;
+import dev.payorch.engine.GatewayClients;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -49,14 +49,14 @@ class WebhooksApiIT {
   @TestConfiguration
   static class Fakes {
     @Bean
-    ScriptedGateway scriptedGateway() {
-      return new ScriptedGateway();
+    Gateways gateways() {
+      return new Gateways();
     }
 
     @Bean
     @Primary
-    GatewayClients fakeGatewayClients(ScriptedGateway g) {
-      return new GatewayClients(Map.of("alpha", g));
+    GatewayClients fakeGatewayClients(Gateways g) {
+      return g.clients();
     }
   }
 
@@ -69,11 +69,13 @@ class WebhooksApiIT {
   }
 
   @Autowired TestRestTemplate http;
-  @Autowired ScriptedGateway gateway;
+  @Autowired Gateways gateways;
+  ScriptedGateway gateway; // alpha: the first choice
 
   @BeforeEach
   void reset() {
-    gateway.reset();
+    gateways.reset();
+    gateway = gateways.alpha;
   }
 
   // ---- helpers -------------------------------------------------------------------------------
@@ -308,17 +310,20 @@ class WebhooksApiIT {
   }
 
   @Test
-  void aFailedWebhookConfirmsNotChargedAndWithNowhereElseToGoThePaymentFails() throws Exception {
+  void aFailedWebhookConfirmsNotChargedSoThePaymentFailsOverToTheNextGateway() throws Exception {
     UUID[] ids = paymentWithAttempt("resolving", "unknown");
     assertThat(resultOf(deliver(event(eventId(), "charge.failed", ids[1], 10_000))))
         .isEqualTo("applied");
     assertThat(attemptState(ids[1])).isEqualTo("failed");
-    assertThat(paymentState(ids[0])).isEqualTo("failed"); // routing found no untried gateway
+    assertThat(gateways.beta.calls).hasSize(1); // confirmed not charged: now it may move on
+    assertThat(paymentState(ids[0])).isEqualTo("captured");
     assertThat(
             JDBC.queryForObject(
-                "select failure_reason from payments where id=?", String.class, ids[0]))
-        .isEqualTo("no_gateway_available");
-    assertThat(gateway.calls).isEmpty();
+                "select gateway from payment_attempts where payment_id = ? and attempt_no = 2",
+                String.class,
+                ids[0]))
+        .isEqualTo("beta");
+    assertThat(gateways.alpha.calls).isEmpty();
   }
 
   @Test
@@ -334,16 +339,23 @@ class WebhooksApiIT {
   // -------------------------------------------------------------------
 
   @Test
-  void aSuccessForADeclinedAttemptIsAConflictThatChangesNothing() throws Exception {
+  void aSuccessForADeclinedAttemptIsALateSuccess_paymentUnchanged_reversalScheduled()
+      throws Exception {
     UUID[] ids = paymentWithAttempt("attempt_pending", "pending");
     deliver(event(eventId(), "charge.declined", ids[1], 10_000));
     String id = eventId();
     ResponseEntity<String> r = deliver(event(id, "charge.succeeded", ids[1], 10_000));
-    assertThat(r.getStatusCode().value()).isEqualTo(200); // acknowledged: retrying would not help
-    assertThat(resultOf(r)).isEqualTo("conflict");
-    assertThat(storedResult(id)).isEqualTo("conflict");
-    assertThat(paymentState(ids[0])).isEqualTo("failed");
+    assertThat(r.getStatusCode().value()).isEqualTo(200);
+    assertThat(resultOf(r)).isEqualTo("late_success");
+    assertThat(storedResult(id)).isEqualTo("late_success");
+    assertThat(paymentState(ids[0])).isEqualTo("failed"); // what the merchant was told stands
     assertThat(captures(ids[0])).isZero();
+    assertThat(
+            JDBC.queryForObject(
+                "select count(*) from reversals where attempt_id = ? and state = 'pending'",
+                Integer.class,
+                ids[1]))
+        .isEqualTo(1);
   }
 
   @Test

@@ -69,7 +69,7 @@ services:
     environment:
       <<: *java-env
       OTEL_SERVICE_NAME: payments-api
-      PAYORCH_GATEWAYS_ALPHA_BASE_URL: http://simulator:4000/gateways/alpha
+      PAYORCH_GATEWAYS_BASE_URL: http://simulator:4000/gateways
       # whsec_alpha_dev is the simulator's published dev secret (see simulator/README.md)
     depends_on:
       migrate:

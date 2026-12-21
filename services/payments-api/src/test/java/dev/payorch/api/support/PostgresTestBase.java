@@ -67,4 +67,30 @@ public final class PostgresTestBase {
         now);
     return new UUID[] {p, a};
   }
+
+  /** Adds attempt number {@code no} to an existing payment. */
+  public static UUID addAttempt(UUID paymentId, int no, String gateway, String state) {
+    UUID a = UuidV7Generator.generate();
+    Timestamp now = Timestamp.from(Instant.now());
+    JDBC.update(
+        "INSERT INTO payment_attempts (id, payment_id, gateway, attempt_no, state, created_at,"
+            + " updated_at) VALUES (?,?,?,?,?,?,?)",
+        a,
+        paymentId,
+        gateway,
+        no,
+        state,
+        now,
+        now);
+    return a;
+  }
+
+  /** Marks a payment captured by the given attempt (as if that attempt had succeeded). */
+  public static void capture(UUID paymentId, UUID attemptId) {
+    JDBC.update(
+        "UPDATE payments SET state = 'captured', captured_attempt_id = ?, version = version + 1 WHERE id = ?",
+        attemptId,
+        paymentId);
+    JDBC.update("UPDATE payment_attempts SET state = 'succeeded' WHERE id = ?", attemptId);
+  }
 }

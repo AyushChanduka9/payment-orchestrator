@@ -21,3 +21,4 @@ include(
     "services:payments-api",
     "services:payments-worker",
 )
+include(":libs:engine")

@@ -1,4 +1,4 @@
-package dev.payorch.api.payment;
+package dev.payorch.engine;
 
 public interface OutcomeApplier {
   /**

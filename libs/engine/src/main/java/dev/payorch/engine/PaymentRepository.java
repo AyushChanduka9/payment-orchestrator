@@ -1,4 +1,4 @@
-package dev.payorch.api.payment;
+package dev.payorch.engine;
 
 import dev.payorch.core.PaymentEvent;
 import dev.payorch.core.PaymentMethod;
@@ -37,7 +37,16 @@ public class PaymentRepository {
     this.jdbc = jdbc;
   }
 
-  public void insertPayment(UUID id, UUID merchantId, CreatePaymentRequest r) {
+  /** A payment as the merchant asked for it. */
+  public record NewPayment(
+      long amountMinor,
+      String currency,
+      String method,
+      String instrument,
+      String customerRef,
+      Map<String, String> metadata) {}
+
+  public void insertPayment(UUID id, UUID merchantId, NewPayment r) {
     Timestamp now = Timestamp.from(Instant.now());
     jdbc.update(
         "INSERT INTO payments (id, merchant_id, amount_minor, currency, method, instrument,"

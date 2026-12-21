@@ -1,9 +1,13 @@
 package dev.payorch.api.support;
 
 import dev.payorch.core.GatewayResult;
+import dev.payorch.core.StatusAnswer;
 import dev.payorch.gateway.ChargeCommand;
 import dev.payorch.gateway.GatewayClient;
+import dev.payorch.gateway.ReversalCommand;
+import dev.payorch.gateway.ReversalResult;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
@@ -12,23 +16,56 @@ public class ScriptedGateway implements GatewayClient {
   /** Thrown to simulate the whole process dying mid-request (nothing catches an Error). */
   public static class ProcessCrash extends Error {}
 
+  private final String name;
+
+  public ScriptedGateway(String name) {
+    this.name = name;
+  }
+
   public final List<ChargeCommand> calls = new CopyOnWriteArrayList<>();
+  public final List<UUID> statusCalls = new CopyOnWriteArrayList<>();
+  public final List<String> reversalCalls = new CopyOnWriteArrayList<>();
   public volatile Function<ChargeCommand, GatewayResult> behaviour =
       c -> new GatewayResult.Success("gw_1", 400);
+  public volatile Function<UUID, StatusAnswer> statusBehaviour = id -> StatusAnswer.UNAVAILABLE;
+  public volatile Function<String, ReversalResult> reversalBehaviour =
+      kind -> new ReversalResult.Done();
 
   public void reset() {
     calls.clear();
+    statusCalls.clear();
+    reversalCalls.clear();
     behaviour = c -> new GatewayResult.Success("gw_1", 400);
+    statusBehaviour = id -> StatusAnswer.UNAVAILABLE;
+    reversalBehaviour = kind -> new ReversalResult.Done();
   }
 
   @Override
   public String name() {
-    return "alpha";
+    return name;
   }
 
   @Override
   public GatewayResult charge(ChargeCommand command) {
     calls.add(command);
     return behaviour.apply(command);
+  }
+
+  @Override
+  public StatusAnswer status(UUID attemptId) {
+    statusCalls.add(attemptId);
+    return statusBehaviour.apply(attemptId);
+  }
+
+  @Override
+  public ReversalResult refund(ReversalCommand command) {
+    reversalCalls.add("refund:" + command.reversalId());
+    return reversalBehaviour.apply("refund");
+  }
+
+  @Override
+  public ReversalResult voidCharge(ReversalCommand command) {
+    reversalCalls.add("void:" + command.reversalId());
+    return reversalBehaviour.apply("void");
   }
 }

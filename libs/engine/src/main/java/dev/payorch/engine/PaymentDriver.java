@@ -1,0 +1,155 @@
+package dev.payorch.engine;
+
+import dev.payorch.core.AttemptOutcome;
+import dev.payorch.core.FailureAction;
+import dev.payorch.core.FailureClassifier;
+import dev.payorch.core.GatewayResult;
+import dev.payorch.core.Money;
+import dev.payorch.core.PaymentEvent;
+import dev.payorch.engine.PaymentRepository.PaymentRow;
+import dev.payorch.gateway.ChargeCommand;
+import dev.payorch.observability.LogContext;
+import dev.payorch.routing.GatewayHealth;
+import dev.payorch.routing.Router;
+import dev.payorch.routing.RoutingRequest;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.LongSupplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Moves a payment forward through routing and attempts until it is settled, parked in {@code
+ * resolving}, or out of time. Used by the API (request path) and the worker (sweeper, resolver), so
+ * both follow the same failover rules.
+ *
+ * <p>Failover rules (spec, retry and failover policy): a hard decline stops; a definite soft
+ * failure fails over at once; an unknown outcome is parked in {@code resolving} and NOT failed over
+ * (the resolver does that only after the gateway confirms "not charged"); a config error takes the
+ * gateway out of rotation and fails over. No database transaction is held across a gateway call.
+ */
+public class PaymentDriver {
+  private static final Logger log = LoggerFactory.getLogger(PaymentDriver.class);
+
+  private final TransactionTemplate tx;
+  private final PaymentRepository payments;
+  private final OutcomeApplier applier;
+  private final Router router;
+  private final GatewayClients gateways;
+  private final GatewayHealth health;
+  private final int maxAttempts;
+  private final LongSupplier clock;
+
+  public PaymentDriver(
+      TransactionTemplate tx,
+      PaymentRepository payments,
+      OutcomeApplier applier,
+      Router router,
+      GatewayClients gateways,
+      GatewayHealth health,
+      int maxAttempts,
+      LongSupplier clock) {
+    this.tx = tx;
+    this.payments = payments;
+    this.applier = applier;
+    this.router = router;
+    this.gateways = gateways;
+    this.health = health;
+    this.maxAttempts = maxAttempts;
+    this.clock = clock;
+  }
+
+  /**
+   * @param budgetMs no NEW attempt is started after this long; each call is still bounded by its
+   *     own read timeout. The payment is left in {@code routing} for the worker's sweeper to
+   *     continue.
+   */
+  public void drive(UUID paymentId, long budgetMs) {
+    long startedAt = clock.getAsLong();
+    for (int step = 0; step < 12; step++) {
+      PaymentRow p = payments.find(paymentId).orElseThrow();
+      switch (p.state()) {
+        case CREATED ->
+            tx.executeWithoutResult(s -> payments.transition(p, PaymentEvent.ACCEPTED, null));
+        case ROUTING -> {
+          boolean overBudget =
+              clock.getAsLong() - startedAt > budgetMs && !payments.attempts(paymentId).isEmpty();
+          if (overBudget) {
+            log.info(
+                "request budget used up; leaving payment {} in routing for the worker", paymentId);
+            return;
+          }
+          route(p);
+        }
+        case ATTEMPT_PENDING -> {
+          // Only after a crash mid-attempt (a live caller finishes its own attempt). We do not know
+          // whether the gateway charged, so we must NOT call it again blindly: park it.
+          UUID attempt = payments.activeAttempt(paymentId).orElseThrow();
+          applier.applyAttemptOutcome(
+              attempt, OutcomeReport.of(AttemptOutcome.UNKNOWN, "recovery"));
+        }
+        default -> {
+          return; // resolving, captured, failed, needs_review, refunded: nothing to drive
+        }
+      }
+    }
+    throw new IllegalStateException("payment did not settle in 12 steps: " + paymentId);
+  }
+
+  private void route(PaymentRow p) {
+    int attemptsSoFar = payments.attempts(p.id()).size();
+    Optional<String> gateway =
+        attemptsSoFar >= maxAttempts
+            ? Optional.empty()
+            : router.choose(
+                new RoutingRequest(
+                    p.method(), p.currency(), p.amountMinor(), payments.triedGateways(p.id())));
+    if (gateway.isEmpty()) {
+      tx.executeWithoutResult(
+          s -> payments.transition(p, PaymentEvent.NO_GATEWAY_LEFT, "no_gateway_available"));
+      return;
+    }
+    UUID attemptId = tx.execute(s -> payments.startAttempt(p, gateway.get()));
+    try (LogContext ignored = LogContext.forAttempt(p.id(), attemptId)) {
+      GatewayResult result =
+          gateways
+              .get(gateway.get())
+              .charge(
+                  new ChargeCommand(
+                      attemptId,
+                      Money.of(p.amountMinor(), p.currency()),
+                      p.method(),
+                      p.instrument(),
+                      p.customerRef()));
+      FailureAction action = FailureClassifier.classify(result);
+      health.record(gateway.get(), p.method(), isGatewayFault(result));
+      if (action == FailureAction.FAILOVER_AND_DISABLE) {
+        log.error(
+            "gateway {} rejected {} as a config error ({}); taking it out of rotation",
+            gateway.get(),
+            p.method(),
+            result);
+        health.trip(gateway.get(), p.method());
+      }
+      applier.applyAttemptOutcome(attemptId, report(result));
+    }
+  }
+
+  private static boolean isGatewayFault(GatewayResult r) {
+    return r instanceof GatewayResult.Unknown || r instanceof GatewayResult.Failed;
+  }
+
+  public static OutcomeReport report(GatewayResult r) {
+    return switch (r) {
+      case GatewayResult.Success s ->
+          new OutcomeReport(AttemptOutcome.SUCCEEDED, s.gatewayRef(), s.feeMinor(), null, "api");
+      case GatewayResult.Declined d ->
+          new OutcomeReport(AttemptOutcome.DECLINED, null, null, d.code(), "api");
+      case GatewayResult.Failed f ->
+          new OutcomeReport(AttemptOutcome.FAILED, null, null, f.code(), "api");
+      case GatewayResult.Unknown u ->
+          new OutcomeReport(AttemptOutcome.UNKNOWN, null, null, u.reason(), "api");
+    };
+  }
+}

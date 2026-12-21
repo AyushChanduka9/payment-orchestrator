@@ -2,13 +2,13 @@ package dev.payorch.api.webhook;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.payorch.api.payment.ApplyResult;
-import dev.payorch.api.payment.OutcomeApplier;
-import dev.payorch.api.payment.OutcomeReport;
-import dev.payorch.api.payment.PaymentService;
 import dev.payorch.api.web.ApiException;
 import dev.payorch.core.AttemptOutcome;
 import dev.payorch.core.PaymentState;
+import dev.payorch.engine.ApplyResult;
+import dev.payorch.engine.OutcomeApplier;
+import dev.payorch.engine.OutcomeReport;
+import dev.payorch.engine.PaymentDriver;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.MessageDigest;
@@ -45,19 +45,22 @@ public class WebhookService {
   private final JdbcTemplate jdbc;
   private final TransactionTemplate tx;
   private final OutcomeApplier applier;
-  private final PaymentService payments;
+  private final PaymentDriver driver;
+  private final long budgetMs;
 
   public WebhookService(
       Map<String, String> secrets,
       JdbcTemplate jdbc,
       TransactionTemplate tx,
       OutcomeApplier applier,
-      PaymentService payments) {
+      PaymentDriver driver,
+      long budgetMs) {
     this.secrets = secrets;
     this.jdbc = jdbc;
     this.tx = tx;
     this.applier = applier;
-    this.payments = payments;
+    this.driver = driver;
+    this.budgetMs = budgetMs;
   }
 
   private record Processed(String result, UUID paymentId, PaymentState state) {}
@@ -102,7 +105,7 @@ public class WebhookService {
     // this to a worker; in Phase 3 the only possible next step is "nothing left to try".)
     if (done.state() == PaymentState.ROUTING && done.paymentId() != null) {
       try {
-        payments.drive(done.paymentId());
+        driver.drive(done.paymentId(), budgetMs);
       } catch (RuntimeException e) {
         log.warn("could not continue payment {} after webhook", done.paymentId(), e);
       }
@@ -160,6 +163,7 @@ public class WebhookService {
           case APPLIED -> "applied";
           case DUPLICATE -> "duplicate";
           case CONFLICT -> "conflict";
+          case LATE_SUCCESS -> "late_success";
           case UNKNOWN_ATTEMPT -> "unknown_attempt";
         };
     return new Processed(label, paymentId, r.paymentState());

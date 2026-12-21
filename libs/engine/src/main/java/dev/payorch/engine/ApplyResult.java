@@ -1,4 +1,4 @@
-package dev.payorch.api.payment;
+package dev.payorch.engine;
 
 import dev.payorch.core.PaymentState;
 
@@ -10,6 +10,8 @@ public record ApplyResult(Kind kind, PaymentState paymentState, String detail) {
     DUPLICATE,
     /** Contradicts what is recorded; nothing changed. */
     CONFLICT,
+    /** A charge we had recorded as not charged turned out to be real: a reversal was scheduled. */
+    LATE_SUCCESS,
     /** No such attempt. */
     UNKNOWN_ATTEMPT
   }

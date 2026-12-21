@@ -2,20 +2,14 @@ package dev.payorch.api.payment;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.payorch.api.gateway.GatewayClients;
 import dev.payorch.api.idempotency.IdempotencyRepository;
 import dev.payorch.api.idempotency.IdempotencyRepository.KeyRow;
-import dev.payorch.api.payment.PaymentRepository.PaymentRow;
 import dev.payorch.api.web.ApiException;
-import dev.payorch.core.AttemptOutcome;
-import dev.payorch.core.GatewayResult;
-import dev.payorch.core.Money;
-import dev.payorch.core.PaymentEvent;
 import dev.payorch.core.UuidV7Generator;
-import dev.payorch.gateway.ChargeCommand;
+import dev.payorch.engine.OutboxWriter;
+import dev.payorch.engine.PaymentDriver;
+import dev.payorch.engine.PaymentRepository;
 import dev.payorch.observability.LogContext;
-import dev.payorch.routing.Router;
-import dev.payorch.routing.RoutingRequest;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -49,9 +43,8 @@ public class PaymentService {
   private final TransactionTemplate tx;
   private final PaymentRepository payments;
   private final IdempotencyRepository keys;
-  private final OutcomeApplier applier;
-  private final Router router;
-  private final GatewayClients gateways;
+  private final PaymentDriver driver;
+  private final long requestBudgetMs;
   private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
   public PaymentService(
@@ -59,16 +52,14 @@ public class PaymentService {
       org.springframework.jdbc.core.JdbcTemplate jdbc,
       PaymentRepository payments,
       IdempotencyRepository keys,
-      OutcomeApplier applier,
-      Router router,
-      GatewayClients gateways) {
+      PaymentDriver driver,
+      long requestBudgetMs) {
     this.tx = tx;
     this.jdbc = jdbc;
     this.payments = payments;
     this.keys = keys;
-    this.applier = applier;
-    this.router = router;
-    this.gateways = gateways;
+    this.driver = driver;
+    this.requestBudgetMs = requestBudgetMs;
   }
 
   public ApiResponse create(
@@ -77,7 +68,16 @@ public class PaymentService {
       UUID fresh = UuidV7Generator.generate();
       Boolean claimed =
           tx.execute(st -> {
-            payments.insertPayment(fresh, merchantId, req);
+            payments.insertPayment(
+                fresh,
+                merchantId,
+                new PaymentRepository.NewPayment(
+                    req.amountMinor(),
+                    req.currency(),
+                    req.method(),
+                    req.instrument(),
+                    req.customerRef(),
+                    req.metadata()));
             if (!keys.tryInsert(merchantId, key, requestHash, fresh)) {
               st.setRollbackOnly(); // the key exists: discard the payment we just built
               return false;
@@ -122,73 +122,11 @@ public class PaymentService {
 
   private ApiResponse finish(UUID merchantId, String key, UUID paymentId) {
     try (LogContext ignored = LogContext.forPayment(paymentId)) {
-      drive(paymentId);
+      driver.drive(paymentId, requestBudgetMs);
       ApiResponse response = respond(paymentId);
       keys.complete(merchantId, key, response.status(), response.body());
       return response;
     }
-  }
-
-  /** Moves the payment forward until it is settled, parked in resolving, or finished. */
-  public void drive(UUID paymentId) {
-    for (int step = 0; step < 10; step++) {
-      PaymentRow p = payments.find(paymentId).orElseThrow();
-      switch (p.state()) {
-        case CREATED ->
-            tx.executeWithoutResult(s -> payments.transition(p, PaymentEvent.ACCEPTED, null));
-        case ROUTING -> route(p);
-        case ATTEMPT_PENDING -> {
-          // We are here only after a crash mid-attempt (a live request finishes its own attempt).
-          // We do not know whether the gateway charged, so we must NOT call it again blindly.
-          UUID attempt = payments.activeAttempt(paymentId).orElseThrow();
-          applier.applyAttemptOutcome(
-              attempt, OutcomeReport.of(AttemptOutcome.UNKNOWN, "recovery"));
-        }
-        default -> {
-          return; // resolving, captured, failed, needs_review, refunded: nothing to drive
-        }
-      }
-    }
-    throw new IllegalStateException("payment did not settle in 10 steps: " + paymentId);
-  }
-
-  private void route(PaymentRow p) {
-    Optional<String> gateway =
-        router.choose(
-            new RoutingRequest(
-                p.method(), p.currency(), p.amountMinor(), payments.triedGateways(p.id())));
-    if (gateway.isEmpty()) {
-      tx.executeWithoutResult(
-          s -> payments.transition(p, PaymentEvent.NO_GATEWAY_LEFT, "no_gateway_available"));
-      return;
-    }
-    UUID attemptId = tx.execute(s -> payments.startAttempt(p, gateway.get()));
-    try (LogContext ignored = LogContext.forAttempt(p.id(), attemptId)) {
-      GatewayResult result =
-          gateways
-              .get(gateway.get())
-              .charge(
-                  new ChargeCommand(
-                      attemptId,
-                      Money.of(p.amountMinor(), p.currency()),
-                      p.method(),
-                      p.instrument(),
-                      p.customerRef()));
-      applier.applyAttemptOutcome(attemptId, report(result));
-    }
-  }
-
-  static OutcomeReport report(GatewayResult r) {
-    return switch (r) {
-      case GatewayResult.Success s ->
-          new OutcomeReport(AttemptOutcome.SUCCEEDED, s.gatewayRef(), s.feeMinor(), null, "api");
-      case GatewayResult.Declined d ->
-          new OutcomeReport(AttemptOutcome.DECLINED, null, null, d.code(), "api");
-      case GatewayResult.Failed f ->
-          new OutcomeReport(AttemptOutcome.FAILED, null, null, f.code(), "api");
-      case GatewayResult.Unknown u ->
-          new OutcomeReport(AttemptOutcome.UNKNOWN, null, null, u.reason(), "api");
-    };
   }
 
   /** 201 for a payment that reached a verdict, 202 for one still in flight or being resolved. */
