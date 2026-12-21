@@ -1,0 +1,125 @@
+package dev.payorch.api.web;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.MapperFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import dev.payorch.api.auth.ApiKeyFilter;
+import dev.payorch.api.payment.CreatePaymentRequest;
+import dev.payorch.api.payment.PaymentService;
+import dev.payorch.api.payment.PaymentService.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class PaymentsController {
+  /** Strict: unknown fields and wrong scalar types are errors, not silently accepted. */
+  private static final ObjectMapper STRICT =
+      new ObjectMapper()
+          .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+          .configure(MapperFeature.ALLOW_COERCION_OF_SCALARS, false);
+
+  /** Sorted keys, so the request hash ignores whitespace and field order. */
+  private static final ObjectMapper CANONICAL =
+      new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
+
+  private final PaymentService service;
+  private final Validator validator;
+
+  public PaymentsController(PaymentService service, Validator validator) {
+    this.service = service;
+    this.validator = validator;
+  }
+
+  @PostMapping("/v1/payments")
+  ResponseEntity<String> create(
+      HttpServletRequest http,
+      @RequestHeader(value = "Idempotency-Key", required = false) String key,
+      @RequestBody(required = false) byte[] raw) {
+    UUID merchant = (UUID) http.getAttribute(ApiKeyFilter.MERCHANT_ATTRIBUTE);
+    if (key == null || key.isBlank() || key.length() > 255) {
+      throw new ApiException(
+          400, "missing_idempotency_key", "send an Idempotency-Key header (1-255 characters)");
+    }
+    // Validate BEFORE claiming the key: a malformed request must not use up the merchant's key.
+    JsonNode tree = parse(raw);
+    CreatePaymentRequest request = bind(tree);
+    ApiResponse r = service.create(merchant, key, hash(tree), request);
+    ResponseEntity.BodyBuilder b =
+        ResponseEntity.status(r.status()).contentType(MediaType.APPLICATION_JSON);
+    if (r.replayed()) b.header("Idempotent-Replayed", "true");
+    return b.body(r.body());
+  }
+
+  @GetMapping("/v1/payments/{id}")
+  ResponseEntity<String> get(HttpServletRequest http, @PathVariable String id) {
+    UUID merchant = (UUID) http.getAttribute(ApiKeyFilter.MERCHANT_ATTRIBUTE);
+    UUID paymentId;
+    try {
+      paymentId = UUID.fromString(id);
+    } catch (IllegalArgumentException e) {
+      throw new ApiException(404, "not_found", "no such payment");
+    }
+    return service
+        .read(merchant, paymentId)
+        .map(body -> ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body))
+        .orElseThrow(() -> new ApiException(404, "not_found", "no such payment"));
+  }
+
+  private static JsonNode parse(byte[] raw) {
+    try {
+      JsonNode n = raw == null ? null : STRICT.readTree(raw);
+      if (n == null || !n.isObject())
+        throw new ApiException(400, "validation_error", "body must be a JSON object");
+      return n;
+    } catch (java.io.IOException e) {
+      throw new ApiException(400, "validation_error", "body is not valid JSON");
+    }
+  }
+
+  private CreatePaymentRequest bind(JsonNode tree) {
+    CreatePaymentRequest req;
+    try {
+      req = STRICT.treeToValue(tree, CreatePaymentRequest.class);
+    } catch (java.io.IOException e) {
+      throw new ApiException(
+          400,
+          "validation_error",
+          "invalid request body",
+          Map.of("reason", String.valueOf(e.getMessage()).split("\n")[0]));
+    }
+    Map<String, Object> problems = new LinkedHashMap<>();
+    for (ConstraintViolation<CreatePaymentRequest> v : validator.validate(req)) {
+      problems.put(v.getPropertyPath().toString(), v.getMessage());
+    }
+    if (!problems.isEmpty()) {
+      throw new ApiException(400, "validation_error", "invalid request body", problems);
+    }
+    return req;
+  }
+
+  private static String hash(JsonNode tree) {
+    try {
+      Object plain = CANONICAL.treeToValue(tree, Object.class);
+      byte[] canon = CANONICAL.writeValueAsBytes(plain);
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canon));
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+}
