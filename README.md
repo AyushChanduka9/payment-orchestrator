@@ -4,7 +4,7 @@ A merchant sends one payment request; the engine routes it to the gateway most l
 
 Full specification: [docs/SPEC.md](docs/SPEC.md). Design decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Plain-language explainers: [docs/learn/](docs/learn/).
 
-**Status:** Phase 2 (gateway simulator) of 10 complete. The engine itself starts in Phase 3.
+**Status:** Phase 3 (core flow, single gateway) of 10 complete. Failover and unknown-outcome resolution start in Phase 4.
 
 ## Prerequisites
 

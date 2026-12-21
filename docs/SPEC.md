@@ -145,7 +145,7 @@ The `resolving` state is the core safety rule: an unknown outcome is investigate
 | `gateway_configs` | gateway, supported methods, fee schedule, enabled flag, static priority | edited by admin; cached in memory |
 | `refunds` | id, payment id, amount, state, gateway reference | refund total never exceeds the captured amount |
 | `ledger_entries` | journal id, account, debit or credit, amount, currency, payment id, created at | append-only; every journal balances |
-| `inbound_webhook_events` | gateway, event id, raw payload, signature valid, processed at | unique (gateway, event id) |
+| `inbound_webhook_events` | gateway, event id, event type, raw payload, received at, processed at, result | unique (gateway, event id). Only events with a valid signature are stored (D-028), so there is no `signature_valid` column |
 | `outbox_events` | id, aggregate id, event type, payload, published at | written in the same transaction as the state change |
 | `recon_exceptions` | gateway, settlement date, attempt id, exception type, details, resolved | one row per difference found |
 
@@ -171,7 +171,10 @@ Authentication: a merchant API key in the `Authorization` header, and a separate
 - Same key and same request body: return the original response, without doing the work again.
 - Same key and a different body: reject with `422 idempotency_key_reused`.
 - Same key while the first request is still in flight: reject with `409 request_in_progress`.
-- Keys are scoped per merchant and kept for 24 hours.
+- Keys are scoped per merchant and kept for 24 hours. An expired key counts as absent.
+- A request that fails validation (400) does not consume its key.
+- Replays carry an `Idempotent-Replayed: true` header and the stored response body byte for byte. "Same body" means the same JSON after sorting keys, so whitespace and field order do not matter.
+- A key row has a **lease** (`locked_until`, 30 s). If the worker that owns an `in_progress` key dies, a retry after the lease expires takes the key over by compare-and-set and continues the same payment. If that payment was mid-attempt, it moves to `resolving` and the gateway is **not** called again (D-012, D-026).
 
 ### Sync versus async
 
@@ -224,7 +227,7 @@ The central rule: a timeout is not a failure. A payment may fail over to another
 
 ### Idempotency, at two levels
 
-1. **Merchant to engine.** The `idempotency_keys` table stores merchant id, key, request hash, status and the stored response, with a unique constraint on (merchant id, key). Insert the key first inside a transaction, then do the work, then store the response.
+1. **Merchant to engine.** The `idempotency_keys` table stores merchant id, key, request hash, status, the payment id, a lease and the stored response, with a unique constraint on (merchant id, key). Claim the key as `in_progress` and create the payment (state `created`, plus its `payment.created` outbox event) in one short transaction. Do the work with **no transaction open**: a database transaction is never held across a gateway call. Then store the response and mark the key `completed` (D-012).
 2. **Engine to gateway.** Every attempt has its own `attempt_id`, sent to the gateway as that gateway’s idempotency key. Retrying the same attempt on the same gateway can never create a second charge.
 
 ### Unknown outcomes
@@ -264,7 +267,9 @@ Each gateway × method pair has a breaker with three states. It opens when the e
 
 ### Inbound webhooks
 
-Verify the HMAC signature, store the raw event with a unique event id (duplicates are acknowledged and ignored), then apply it through the state machine. Webhooks may arrive late, twice or out of order; the state machine guards handle all three.
+Verify the HMAC signature over the raw bytes **before** touching the database, in constant time; a bad signature gets `401` and nothing is stored (D-028). Then, in one transaction: insert the event with `ON CONFLICT (gateway, event_id) DO NOTHING` (a conflict means a duplicate: acknowledge and stop), apply it through the same `applyAttemptOutcome` path the HTTP response uses, and record a `result` (`applied`, `duplicate`, `conflict`, `unknown_attempt`, `amount_mismatch`, `ignored`, `unsupported_type`). A failure rolls the whole transaction back, including the event row, and returns 5xx so the gateway's retry gets a clean second chance. Webhooks may arrive late, twice or out of order; the outcome decider handles all three.
+
+Outbox event types written with the state change: `payment.created`, `payment.captured`, `payment.failed`, `payment.resolving`, `payment.needs_review`. Delivery is at least once and consumers dedupe on the event id.
 
 ### Invariants (always true, checked continuously)
 

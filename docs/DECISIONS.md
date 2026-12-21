@@ -114,3 +114,37 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 
 ### D-024: Scope kept out of Phase 2
 - State is in memory (a restart wipes it). Gateways do not retry failed webhooks (the drop rate models loss). Settlement mismatch injection for reconciliation arrives in Phase 6. Webhooks stay off in compose until the engine has an endpoint (Phase 3).
+
+## Phase 3: Core flow, single gateway
+
+### D-025: One outcome function for every source, and one addition to the state table
+- **Problem:** the gateway's HTTP response and its webhook can both report the same attempt, in either order, at the same instant. Two code paths with their own rules would disagree.
+- **Choice:** a pure `OutcomeDecider(paymentState, attemptState, outcome)` returns `Apply`, `Duplicate` or `Conflict`, and `applyAttemptOutcome` (one short transaction: `SELECT ... FOR UPDATE` on the payment row, re-read the attempt after the lock, guarded `UPDATE ... WHERE state = ? AND version = ?`, outbox row) is the only place payment state changes. A same-outcome repeat, or a stale "unknown" arriving after the truth, is a no-op. A contradiction (success for a declined attempt, decline for a captured one) changes nothing and is logged at ERROR.
+- **Spec addition:** `resolving --hard decline--> failed`. The spec's table had no way out of `resolving` for a decline learned late. Failing over there would be wrong, because a hard decline is the customer's problem, not the gateway's.
+- **Tradeoff:** the row lock serialises concurrent reports for one payment. That is the point, and it is cheap (one row, short transaction). Tested with 25 repetitions each of 6-way and 2-way races.
+
+### D-026: Idempotency in practice (extends D-012)
+- Claim = insert payment + key + `payment.created` event in one transaction; the key insert uses `ON CONFLICT DO NOTHING`, and a conflict rolls back the payment we just built. Concurrent identical requests queue on the primary key, so exactly one claims it.
+- The lease (30 s) is what makes a crash survivable: a retry after expiry takes over by compare-and-set on the observed `locked_until`. **Takeover never calls the gateway again** for an attempt that was in flight; it parks it as `unknown`/`resolving`. A repeat call would be safe because the attempt id is the gateway's idempotency key, but parking is simpler to reason about, and Phase 4's resolver asks the gateway what happened.
+- Request equality is on the canonical JSON (sorted keys), not raw bytes. Responses are stored as text, so replays are byte-identical.
+- **Not tested:** a crash between the claim and the first routing step (the unit under test is reachable only by killing a thread at an exact point). The code path is the same resume loop as the mid-attempt case, and `drive()` handles `created` and `routing` states, but I have no test that forces it.
+
+### D-027: Gateway responses default to Unknown
+- Only explicit evidence means "not charged": 402 is a hard decline, 429 and 400/401/403 are definite failures. A 201 that does not parse, any 5xx, a 202, a timeout, a reset, an unexpected status: all `Unknown`. A real gateway can charge and then answer badly, and `Unknown` costs a resolution step while a wrong "failed" costs a double charge.
+
+### D-028: Verify webhook signatures before storing anything
+- If unverified events were stored, a forger could send a made-up event with a real event's id, occupy the `(gateway, event_id)` slot, and make the genuine delivery look like a duplicate. So a bad signature gets 401 before any insert, is logged and never stored. This is why `inbound_webhook_events` has no `signature_valid` column. Test: forged delivery, then the real one with the same event id still applies.
+- A signed event for an unknown attempt, an amount mismatch, or a refund/void is acknowledged with 200 and recorded with a `result`, because retrying would not change the answer.
+
+### D-029: Outbox publisher is at least once, with no ordering promise
+- The worker locks unpublished rows `FOR UPDATE SKIP LOCKED`, publishes, marks, commits. A crash between publish and commit re-sends the row with the same `event_id`. Several publishers can run at once and never take the same row (tested: 4 publishers, 200 rows, no duplicates).
+- **Tradeoff accepted:** with several publishers, two events of one payment can reach the queue out of order. Consumers must treat an event as "something changed" and read current state.
+
+### D-030: Smaller Phase 3 choices
+- `POST /v1/payments` returns 201 for a payment with a verdict (captured, failed) and 202 for one still in flight (resolving). A hard decline is `201` with `state: failed`, not an HTTP error.
+- Money amounts are capped at 100 000 000.00 per payment (validation, not a business rule).
+- **10-second budget not implemented yet:** with one gateway there is only ever one attempt, and the adapter has a fixed 3 s read timeout. The budget and `min(configured, remaining)` timeouts arrive with failover in Phase 4/5.
+- A webhook that sends a payment back to `routing` calls `drive()` in the webhook request. Phase 4 moves this to a worker.
+- The dev seed is a repeatable Flyway migration in `db/seed/`, mounted by compose and tests only.
+- New dependencies, as listed in the spec's stack: jqwik 1.10.2 and WireMock 3.13.3 (test only). Nothing else.
+
