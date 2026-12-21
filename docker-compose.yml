@@ -50,9 +50,11 @@ services:
   # One-shot: applies db/migrations, then exits. The services start only after it succeeds.
   migrate:
     image: flyway/flyway:11
-    command: -url=jdbc:postgresql://postgres:5432/payorch -user=payorch -password=payorch -connectRetries=10 migrate
+    # Local compose also loads db/seed (the published dev merchant). Cloud deploys never mount it.
+    command: -url=jdbc:postgresql://postgres:5432/payorch -user=payorch -password=payorch -connectRetries=10 -locations=filesystem:/flyway/sql,filesystem:/flyway/seed migrate
     volumes:
       - ./db/migrations:/flyway/sql:ro
+      - ./db/seed:/flyway/seed:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,6 +69,15 @@ services:
     environment:
       <<: *java-env
       OTEL_SERVICE_NAME: payments-api
+      PAYORCH_GATEWAYS_ALPHA_BASE_URL: http://simulator:4000/gateways/alpha
+      # whsec_alpha_dev is the simulator's published dev secret (see simulator/README.md)
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      simulator:
+        condition: service_healthy
     ports:
       - "8080:8080"
     healthcheck:
@@ -102,8 +113,8 @@ services:
     environment:
       SIM_SEED: "1"
       SCENARIO_DIR: /app/bench/scenarios
-      # Webhooks to the engine are switched on in Phase 3, when the engine has an endpoint:
-      # SIM_WEBHOOK_BASE_URL: http://payments-api:8080/v1/gateways
+      # Gateways deliver webhooks to POST {base}/{gateway}/webhooks on the engine.
+      SIM_WEBHOOK_BASE_URL: http://payments-api:8080/v1/gateways
     volumes:
       - ./bench/scenarios:/app/bench/scenarios:ro
     ports:
