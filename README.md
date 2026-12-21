@@ -4,7 +4,7 @@ A merchant sends one payment request; the engine routes it to the gateway most l
 
 Full specification: [docs/SPEC.md](docs/SPEC.md). Design decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Plain-language explainers: [docs/learn/](docs/learn/).
 
-**Status:** Phase 1 (foundations) of 10. No payment logic yet.
+**Status:** Phase 2 (gateway simulator) of 10 complete. The engine itself starts in Phase 3.
 
 ## Prerequisites
 
@@ -20,6 +20,7 @@ make up        # build and start Postgres, Redis, migrations, api, worker, simul
 make test      # Java: format check + unit + Testcontainers tests; TypeScript: lint, type-check, tests
 make down      # stop everything and delete the data volume
 make fmt       # auto-format Java and TypeScript
+make sim-hash  # run a simulator scenario headless; run twice to see identical hashes (see simulator/README.md)
 make logs      # follow all logs
 ```
 

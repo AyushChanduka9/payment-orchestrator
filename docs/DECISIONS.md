@@ -82,3 +82,35 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 
 ### D-016: Trace backend
 - Leaning towards Grafana Tempo, since Grafana is already in the stack. **Decide in Phase 7.**
+
+---
+
+## Phase 2: Gateway simulator
+
+### D-017: Randomness is a hash of the decision's inputs, not a shared random stream
+- **Problem:** benchmark runs must be reproducible, but requests arrive concurrently and in different orders each run. A single seeded stream would hand out numbers in arrival order, so outcomes would change.
+- **Options:** one seeded PRNG stream; a PRNG per charge seeded from the idempotency key; a hash of the decision's inputs.
+- **Choice:** every decision is `uniform(seed, gateway, method, reference#attempt, purpose)` (SHA-256). The idempotency key can't be used because attempt IDs are random UUIDs; instead the merchant `reference` (the engine will forward the payment's stable `customer_ref`) keys the draw. A different gateway for the same reference is an independent draw.
+- **Tradeoff:** a SHA-256 per draw is slower than a PRNG (about 100k draws take about 1 s). Fine for a simulator. Outcomes are only reproducible if the traffic generator supplies stable references.
+
+### D-018: Two clocks, and what "reproducible" means
+- Virtual clock for headless runs and tests (exactly reproducible: identical ground-truth hash). Real clock for the live server and engine-in-the-loop benchmarks.
+- **Honest limit:** in real time, which charges see a config change depends on wall-clock timing, so real-time runs are statistically equivalent but not byte-identical. Phase 9 benchmarks (engine in the loop) are real-time and must be reported that way. The hash is only a determinism proof for virtual runs.
+
+### D-019: Failure modes are mutually exclusive slices of one draw
+- `ghostProb`, `lateCompletion.prob` and `timeoutProb` are consecutive bands of a single uniform draw (validated to sum to at most 1), so the observed rates equal the configured rates exactly and a charge can't be both lost and ghost. A bank outage overrides everything.
+
+### D-020: Added `lateCompletion` and `statusApiErrorRate` (approved deviation from the spec)
+- Chaos test 4 (late success after failover) needs a charge that stays `pending` then succeeds, and chaos test 3 needs a status API that can itself fail. Neither is in the spec's list of simulator behaviours. Both default to off.
+
+### D-021: A lost request is not stored; a ghost is
+- A lost request (`timeoutProb`) leaves no charge: `GET` returns 404 `not_found`, which is what lets the engine confirm "not charged". A retry of the same key is a fresh attempt with a fresh draw. A ghost success is stored as `succeeded`; a retry with the same key returns that success instead of charging twice (gateway-level idempotency).
+
+### D-022: Void window = the UTC day of capture
+- The spec says "void it if not yet settled". The simulator defines "settled" as: the UTC day of the capture has ended. Voids are allowed only before that, only with no refunds; afterwards the engine must refund. The settlement CSV for a day lists captures, refunds and voids that occurred that day.
+
+### D-023: Scenario files are JSON; control API additions
+- JSON (not YAML) to avoid a new dependency; each file carries a `description`. Config patches in scenarios are dry-run against the config schema when the file is loaded, so a typo fails at load, not mid-run. Extra control endpoints (list, stop, reset, config, summary, windows) are additive to the spec's `POST /sim/scenarios/{name}/start`.
+
+### D-024: Scope kept out of Phase 2
+- State is in memory (a restart wipes it). Gateways do not retry failed webhooks (the drop rate models loss). Settlement mismatch injection for reconciliation arrives in Phase 6. Webhooks stay off in compose until the engine has an endpoint (Phase 3).
