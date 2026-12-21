@@ -186,4 +186,35 @@ class OutcomeApplierIT {
     assertThat(paymentState(ids[0])).isEqualTo("captured");
     assertThat(attemptState(ids[1])).isEqualTo("succeeded");
   }
+
+  // ---- outbox atomicity -----------------------------------------------------------------------
+
+  @Test
+  void anOutboxEventExistsIfAndOnlyIfTheStateChangeCommitted() {
+    UUID[] ids = paymentWithAttempt("attempt_pending", "pending");
+    TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(DATA_SOURCE));
+    // A change that rolls back leaves no event and no state change...
+    tx.executeWithoutResult(st -> {
+      JDBC.update(
+          "update payments set state = 'captured', captured_attempt_id = ?, version = version + 1 where id = ?",
+          ids[1],
+          ids[0]);
+      dev.payorch.api.payment.OutboxWriter.writeForState(
+          JDBC, ids[0], ids[1], dev.payorch.core.PaymentState.CAPTURED);
+      st.setRollbackOnly();
+    });
+    assertThat(paymentState(ids[0])).isEqualTo("attempt_pending");
+    assertThat(outbox(ids[0], "payment.captured")).isZero();
+    // ...and one that commits has both.
+    tx.executeWithoutResult(st -> {
+      JDBC.update(
+          "update payments set state = 'captured', captured_attempt_id = ?, version = version + 1 where id = ?",
+          ids[1],
+          ids[0]);
+      dev.payorch.api.payment.OutboxWriter.writeForState(
+          JDBC, ids[0], ids[1], dev.payorch.core.PaymentState.CAPTURED);
+    });
+    assertThat(paymentState(ids[0])).isEqualTo("captured");
+    assertThat(outbox(ids[0], "payment.captured")).isEqualTo(1);
+  }
 }
