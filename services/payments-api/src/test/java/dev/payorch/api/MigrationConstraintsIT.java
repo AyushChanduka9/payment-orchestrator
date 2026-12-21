@@ -161,4 +161,110 @@ class MigrationConstraintsIT {
                 "{}"))
         .isZero();
   }
+
+  // ---- V3: failure semantics ----
+
+  private static final String REVERSAL_SQL =
+      "INSERT INTO reversals (id, payment_id, attempt_id, gateway, amount_minor, reason, kind, state,"
+          + " next_try_at, created_at, updated_at) VALUES (?,?,?,'alpha',?,?,?,?, now(), now(), now())";
+
+  private static UUID succeededAttempt() {
+    UUID p = payment("failed", 10_000, "INR", "card");
+    return attempt(p, 1, "succeeded");
+  }
+
+  private static UUID paymentOf(UUID attempt) {
+    return jdbc.queryForObject(
+        "select payment_id from payment_attempts where id = ?", UUID.class, attempt);
+  }
+
+  @Test
+  void aReversalIsUniquePerAttempt_soALateChargeCanOnlyBeScheduledForReversalOnce() {
+    UUID a = succeededAttempt();
+    jdbc.update(
+        REVERSAL_SQL,
+        UuidV7Generator.generate(),
+        paymentOf(a),
+        a,
+        10_000,
+        "late_success",
+        "void",
+        "pending");
+    assertThatThrownBy(() ->
+            jdbc.update(
+                REVERSAL_SQL,
+                UuidV7Generator.generate(),
+                paymentOf(a),
+                a,
+                10_000,
+                "double_charge",
+                "void",
+                "pending"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void aReversalRejectsBadReasonKindStateAndAmount() {
+    UUID a = succeededAttempt();
+    UUID p = paymentOf(a);
+    for (Object[] bad :
+        new Object[][] {
+          {10_000, "just_because", "void", "pending"},
+          {10_000, "late_success", "chargeback", "pending"},
+          {10_000, "late_success", "void", "done_ish"},
+          {0, "late_success", "void", "pending"},
+          {-5, "late_success", "void", "pending"}
+        }) {
+      assertThatThrownBy(() ->
+              jdbc.update(
+                  REVERSAL_SQL, UuidV7Generator.generate(), p, a, bad[0], bad[1], bad[2], bad[3]))
+          .as(java.util.Arrays.toString(bad))
+          .isInstanceOf(DataIntegrityViolationException.class);
+    }
+  }
+
+  @Test
+  void aReversalDefaultsToAPendingVoidDueNow() {
+    UUID a = succeededAttempt();
+    jdbc.update(
+        "INSERT INTO reversals (id, payment_id, attempt_id, gateway, amount_minor, reason,"
+            + " next_try_at, created_at, updated_at)"
+            + " VALUES (?,?,?,'alpha',100,'late_success', now(), now(), now())",
+        UuidV7Generator.generate(),
+        paymentOf(a),
+        a);
+    var row = jdbc.queryForMap("select kind, state, tries from reversals where attempt_id = ?", a);
+    assertThat(row.get("kind")).isEqualTo("void");
+    assertThat(row.get("state")).isEqualTo("pending");
+    assertThat(((Number) row.get("tries")).intValue()).isZero();
+  }
+
+  @Test
+  void aReversalNeedsARealPaymentAndAttempt() {
+    assertThatThrownBy(() ->
+            jdbc.update(
+                REVERSAL_SQL,
+                UuidV7Generator.generate(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                100,
+                "late_success",
+                "void",
+                "pending"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void resolutionTrackingColumnsExistAndAreNullableUntilNeeded() {
+    UUID p = payment("created", 100, "INR", "card");
+    UUID a = attempt(p, 1, "pending");
+    assertThat(
+            jdbc.queryForObject(
+                "select resolve_deadline from payments where id = ?", Timestamp.class, p))
+        .isNull();
+    var row =
+        jdbc.queryForMap("select next_check_at, check_count from payment_attempts where id = ?", a);
+    assertThat(row.get("next_check_at")).isNull();
+    assertThat(((Number) row.get("check_count")).intValue()).isZero();
+  }
 }

@@ -97,6 +97,7 @@ services:
     environment:
       <<: *java-env
       OTEL_SERVICE_NAME: payments-worker
+      PAYORCH_GATEWAYS_BASE_URL: http://simulator:4000/gateways
     ports:
       - "8081:8081"
     healthcheck:
