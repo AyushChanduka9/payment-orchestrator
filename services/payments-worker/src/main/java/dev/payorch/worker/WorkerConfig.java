@@ -6,6 +6,7 @@ import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
+import dev.payorch.engine.RedisBreakerStore;
 import dev.payorch.gateway.SimulatedGatewayClient;
 import dev.payorch.queue.Queue;
 import dev.payorch.queue.RedisStreamQueue;
@@ -13,7 +14,6 @@ import dev.payorch.routing.BreakerConfig;
 import dev.payorch.routing.BreakerGatewayHealth;
 import dev.payorch.routing.CircuitBreaker;
 import dev.payorch.routing.GatewayProfile;
-import dev.payorch.routing.InMemoryBreakerStore;
 import dev.payorch.routing.PriorityRouter;
 import dev.payorch.worker.outbox.OutboxPublisher;
 import dev.payorch.worker.outbox.OutboxScheduler;
@@ -87,12 +87,12 @@ class WorkerConfig {
     return new GatewayClients(clients);
   }
 
-  /** In memory until the Redis store lands (Phase 4 step 7). */
+  /** Breaker state lives in Redis (shared by every instance) and fails open if Redis is down. */
   @Bean
-  BreakerGatewayHealth gatewayHealth() {
+  BreakerGatewayHealth gatewayHealth(StringRedisTemplate redis) {
     return new BreakerGatewayHealth(
         new CircuitBreaker(
-            new InMemoryBreakerStore(),
+            new RedisBreakerStore(redis),
             BreakerConfig.defaults(),
             System::currentTimeMillis,
             RandomGenerator.getDefault()));

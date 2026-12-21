@@ -10,12 +10,12 @@ import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
+import dev.payorch.engine.RedisBreakerStore;
 import dev.payorch.gateway.SimulatedGatewayClient;
 import dev.payorch.routing.BreakerConfig;
 import dev.payorch.routing.BreakerGatewayHealth;
 import dev.payorch.routing.CircuitBreaker;
 import dev.payorch.routing.GatewayProfile;
-import dev.payorch.routing.InMemoryBreakerStore;
 import dev.payorch.routing.PriorityRouter;
 import dev.payorch.routing.Router;
 import java.time.Duration;
@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -60,12 +61,12 @@ class AppConfig {
     return new JdbcOutcomeApplier(jdbc, tx, deadline, firstCheck);
   }
 
-  /** Breaker state is in memory until the Redis store lands (step 7 of Phase 4). */
+  /** Breaker state lives in Redis (shared by every instance) and fails open if Redis is down. */
   @Bean
-  BreakerGatewayHealth gatewayHealth() {
+  BreakerGatewayHealth gatewayHealth(StringRedisTemplate redis) {
     return new BreakerGatewayHealth(
         new CircuitBreaker(
-            new InMemoryBreakerStore(),
+            new RedisBreakerStore(redis),
             BreakerConfig.defaults(),
             System::currentTimeMillis,
             RandomGenerator.getDefault()));

@@ -10,6 +10,7 @@ dependencies {
     implementation(platform(rootProject.libs.spring.boot.bom))
     api("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("com.fasterxml.jackson.core:jackson-databind")
+    implementation("org.springframework.data:spring-data-redis")
 }
 
 // Shared test support (scripted gateways, a migrated Postgres) for the API and the worker.
