@@ -17,6 +17,7 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation(testFixtures(project(":libs:engine")))
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.testcontainers:postgresql")
     // Flyway only runs inside tests here; in Docker a separate one-shot container migrates (see DECISIONS.md).

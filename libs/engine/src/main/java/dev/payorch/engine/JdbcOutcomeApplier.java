@@ -5,8 +5,6 @@ import dev.payorch.core.OutcomeDecider;
 import dev.payorch.core.OutcomeDecision;
 import dev.payorch.core.PaymentState;
 import dev.payorch.core.UuidV7Generator;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -113,26 +111,24 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
       AttemptState oldAttempt,
       OutcomeReport report,
       OutcomeDecision.Apply a) {
-    Timestamp now = Timestamp.from(Instant.now());
+    // All times come from the DATABASE clock (now()), never the JVM's: they are compared against
+    // now() in SQL by the worker, and the two clocks are not guaranteed to agree.
     boolean settled = a.newAttempt() != AttemptState.UNKNOWN;
 
     int attemptRows =
         jdbc.update(
             "UPDATE payment_attempts SET state = ?, gateway_ref = COALESCE(?, gateway_ref),"
-                + " failure_class = ?, failure_code = ?, updated_at = ?,"
-                + " completed_at = CASE WHEN ? THEN ? ELSE completed_at END,"
-                + " next_check_at = ?"
+                + " failure_class = ?, failure_code = ?, updated_at = now(),"
+                + " completed_at = CASE WHEN ? THEN now() ELSE completed_at END,"
+                + " next_check_at = CASE WHEN ? THEN now() + make_interval(secs => ?) ELSE NULL END"
                 + " WHERE id = ? AND state = ?",
             a.newAttempt().db(),
             report.gatewayRef(),
             failureClass(a.newAttempt()),
             report.code(),
-            now,
             settled,
-            now,
-            a.newAttempt() == AttemptState.UNKNOWN
-                ? Timestamp.from(Instant.now().plus(firstCheckDelay))
-                : null,
+            a.newAttempt() == AttemptState.UNKNOWN,
+            firstCheckDelay.toMillis() / 1000.0,
             attemptId,
             oldAttempt.db());
 
@@ -142,18 +138,17 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
             : null;
     int paymentRows =
         jdbc.update(
-            "UPDATE payments SET state = ?, version = version + 1, updated_at = ?,"
+            "UPDATE payments SET state = ?, version = version + 1, updated_at = now(),"
                 + " captured_attempt_id = CASE WHEN ? THEN ? ELSE captured_attempt_id END,"
                 + " failure_reason = COALESCE(?, failure_reason),"
-                + " resolve_deadline = CASE WHEN ? THEN ? ELSE resolve_deadline END"
+                + " resolve_deadline = CASE WHEN ? THEN now() + make_interval(secs => ?) ELSE resolve_deadline END"
                 + " WHERE id = ? AND state = ? AND version = ?",
             a.newPayment().db(),
-            now,
             a.newPayment() == PaymentState.CAPTURED,
             attemptId,
             failureReason,
             a.newPayment() == PaymentState.RESOLVING,
-            Timestamp.from(Instant.now().plus(resolutionDeadline)),
+            resolutionDeadline.toMillis() / 1000.0,
             payment.paymentId(),
             payment.state().db(),
             payment.version());
@@ -178,7 +173,6 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
       AttemptState oldAttempt,
       OutcomeReport report,
       OutcomeDecision.LateSuccess late) {
-    Timestamp now = Timestamp.from(Instant.now());
     boolean doubleCharge =
         payment.state() == PaymentState.CAPTURED
             && payment.capturedAttemptId() != null
@@ -193,10 +187,8 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
     int updated =
         jdbc.update(
             "UPDATE payment_attempts SET state = 'succeeded', gateway_ref = COALESCE(?, gateway_ref),"
-                + " updated_at = ?, completed_at = ? WHERE id = ? AND state = ?",
+                + " updated_at = now(), completed_at = now() WHERE id = ? AND state = ?",
             report.gatewayRef(),
-            now,
-            now,
             attemptId,
             oldAttempt.db());
     if (updated != 1) {
@@ -205,16 +197,13 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
     UUID reversalId = UuidV7Generator.generate();
     jdbc.update(
         "INSERT INTO reversals (id, payment_id, attempt_id, gateway, reason, amount_minor, next_try_at,"
-            + " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            + " created_at, updated_at) VALUES (?,?,?,?,?,?, now(), now(), now())",
         reversalId,
         payment.paymentId(),
         attemptId,
         row.get("gateway"),
         reason,
-        ((Number) row.get("amount_minor")).longValue(),
-        now,
-        now,
-        now);
+        ((Number) row.get("amount_minor")).longValue());
     OutboxWriter.write(
         jdbc,
         payment.paymentId(),

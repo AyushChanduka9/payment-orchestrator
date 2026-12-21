@@ -1,15 +1,15 @@
 package dev.payorch.api;
 
-import static dev.payorch.api.support.PostgresTestBase.JDBC;
-import static dev.payorch.api.support.PostgresTestBase.POSTGRES;
+import static dev.payorch.engine.testing.PostgresTestBase.JDBC;
+import static dev.payorch.engine.testing.PostgresTestBase.POSTGRES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.payorch.api.support.Gateways;
-import dev.payorch.api.support.ScriptedGateway;
 import dev.payorch.core.GatewayResult;
 import dev.payorch.engine.GatewayClients;
+import dev.payorch.engine.testing.Gateways;
+import dev.payorch.engine.testing.ScriptedGateway;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;

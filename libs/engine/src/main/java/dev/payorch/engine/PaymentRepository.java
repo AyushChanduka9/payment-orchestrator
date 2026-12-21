@@ -5,8 +5,6 @@ import dev.payorch.core.PaymentMethod;
 import dev.payorch.core.PaymentState;
 import dev.payorch.core.StateMachine;
 import dev.payorch.core.UuidV7Generator;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,11 +45,10 @@ public class PaymentRepository {
       Map<String, String> metadata) {}
 
   public void insertPayment(UUID id, UUID merchantId, NewPayment r) {
-    Timestamp now = Timestamp.from(Instant.now());
     jdbc.update(
         "INSERT INTO payments (id, merchant_id, amount_minor, currency, method, instrument,"
             + " customer_ref, metadata, state, created_at, updated_at)"
-            + " VALUES (?,?,?,?,?,?,?,?::jsonb,'created',?,?)",
+            + " VALUES (?,?,?,?,?,?,?,?::jsonb,'created', now(), now())",
         id,
         merchantId,
         r.amountMinor(),
@@ -59,9 +56,7 @@ public class PaymentRepository {
         r.method(),
         r.instrument(),
         r.customerRef(),
-        metadataJson(r.metadata()),
-        now,
-        now);
+        metadataJson(r.metadata()));
   }
 
   private static String metadataJson(Map<String, String> m) {
@@ -128,11 +123,10 @@ public class PaymentRepository {
                 () -> new IllegalStateException("illegal " + event + " in " + from.state()));
     int rows =
         jdbc.update(
-            "UPDATE payments SET state = ?, version = version + 1, updated_at = ?,"
+            "UPDATE payments SET state = ?, version = version + 1, updated_at = now(),"
                 + " failure_reason = COALESCE(?, failure_reason)"
                 + " WHERE id = ? AND state = ? AND version = ?",
             to.db(),
-            Timestamp.from(Instant.now()),
             failureReason,
             from.id(),
             from.state().db(),
@@ -147,16 +141,13 @@ public class PaymentRepository {
   public UUID startAttempt(PaymentRow routing, String gateway) {
     UUID attemptId = UuidV7Generator.generate();
     int no = attempts(routing.id()).size() + 1;
-    Timestamp now = Timestamp.from(Instant.now());
     jdbc.update(
         "INSERT INTO payment_attempts (id, payment_id, gateway, attempt_no, state, created_at, updated_at)"
-            + " VALUES (?,?,?,?,'pending',?,?)",
+            + " VALUES (?,?,?,?,'pending', now(), now())",
         attemptId,
         routing.id(),
         gateway,
-        no,
-        now,
-        now);
+        no);
     if (!transition(routing, PaymentEvent.GATEWAY_CHOSEN, null)) {
       throw new IllegalStateException("payment moved while choosing a gateway: " + routing.id());
     }

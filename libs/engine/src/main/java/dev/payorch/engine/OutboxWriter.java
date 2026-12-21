@@ -2,8 +2,6 @@ package dev.payorch.engine;
 
 import dev.payorch.core.PaymentState;
 import dev.payorch.core.UuidV7Generator;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -17,12 +15,11 @@ public final class OutboxWriter {
   public static void write(JdbcTemplate jdbc, UUID paymentId, String type, String payloadJson) {
     jdbc.update(
         "INSERT INTO outbox_events (id, aggregate_id, event_type, payload, created_at)"
-            + " VALUES (?, ?, ?, ?::jsonb, ?)",
+            + " VALUES (?, ?, ?, ?::jsonb, now())",
         UuidV7Generator.generate(),
         paymentId,
         type,
-        payloadJson,
-        Timestamp.from(Instant.now()));
+        payloadJson);
   }
 
   /** Emits the event for a payment that just entered {@code state}, if that state has one. */

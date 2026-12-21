@@ -1,8 +1,6 @@
 package dev.payorch.worker.outbox;
 
 import dev.payorch.queue.Queue;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,9 +61,7 @@ public class OutboxPublisher {
             message.put("payload", row.payload());
             queue.publish(topic, message);
             jdbc.update(
-                "UPDATE outbox_events SET published_at = ? WHERE id = ?::uuid",
-                Timestamp.from(Instant.now()),
-                row.id());
+                "UPDATE outbox_events SET published_at = now() WHERE id = ?::uuid", row.id());
           }
           return rows.size();
         });

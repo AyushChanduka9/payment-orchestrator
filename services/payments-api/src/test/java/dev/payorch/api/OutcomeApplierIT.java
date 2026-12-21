@@ -1,6 +1,6 @@
 package dev.payorch.api;
 
-import static dev.payorch.api.support.PostgresTestBase.*;
+import static dev.payorch.engine.testing.PostgresTestBase.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.payorch.core.AttemptOutcome;
@@ -137,7 +137,8 @@ class OutcomeApplierIT {
     applier.applyAttemptOutcome(ids[1], report(AttemptOutcome.UNKNOWN, "api")); // alpha: timeout
     applier.applyAttemptOutcome(
         ids[1], report(AttemptOutcome.FAILED, "resolver")); // 404: not charged
-    UUID beta = dev.payorch.api.support.PostgresTestBase.addAttempt(ids[0], 2, "beta", "pending");
+    UUID beta =
+        dev.payorch.engine.testing.PostgresTestBase.addAttempt(ids[0], 2, "beta", "pending");
     JDBC.update(
         "update payments set state = 'attempt_pending' where id = ?", ids[0]); // failover happened
     applier.applyAttemptOutcome(beta, report(AttemptOutcome.SUCCEEDED, "api")); // beta captures
