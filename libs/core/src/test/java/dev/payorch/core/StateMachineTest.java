@@ -32,6 +32,9 @@ class StateMachineTest {
           // stop the payment, never fail over.
           new Move(RESOLVING, HARD_DECLINE, FAILED),
           new Move(RESOLVING, RESOLUTION_DEADLINE, NEEDS_REVIEW),
+          // Phase 4 (D-032): proof of a charge for a parked payment captures it. Nothing else
+          // moves it: failing over from needs_review stays forbidden.
+          new Move(NEEDS_REVIEW, CONFIRMED_CHARGED, CAPTURED),
           new Move(CAPTURED, REFUND, REFUNDED));
 
   static Stream<Arguments> legal() {
@@ -71,7 +74,7 @@ class StateMachineTest {
   }
 
   static Stream<PaymentState> finalStates() {
-    return Stream.of(FAILED, REFUNDED, NEEDS_REVIEW);
+    return Stream.of(FAILED, REFUNDED);
   }
 
   @org.junit.jupiter.api.Test

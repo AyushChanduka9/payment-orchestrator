@@ -2,11 +2,13 @@ package dev.payorch.gateway;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.payorch.core.GatewayResult;
+import dev.payorch.core.StatusAnswer;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
@@ -68,6 +70,52 @@ public final class SimulatedGatewayClient implements GatewayClient {
       // Timeout, connection reset, malformed response, anything: we do not know what happened.
       return new GatewayResult.Unknown(e.getClass().getSimpleName());
     }
+  }
+
+  @Override
+  public StatusAnswer status(UUID attemptId) {
+    try {
+      Raw raw =
+          http.get()
+              .uri("/charges/{id}", attemptId.toString())
+              .exchange((rq, rs) -> new Raw(rs.getStatusCode().value(), read(rs)), false);
+      return ResponseClassifier.classifyStatus(raw.status(), raw.body());
+    } catch (Exception e) {
+      return StatusAnswer.UNAVAILABLE;
+    }
+  }
+
+  @Override
+  public ReversalResult refund(ReversalCommand c) {
+    return reverse(
+        "/refunds",
+        c,
+        Map.of("charge_id", c.chargeId().toString(), "amount_minor", c.amountMinor()));
+  }
+
+  @Override
+  public ReversalResult voidCharge(ReversalCommand c) {
+    return reverse("/voids", c, Map.of("charge_id", c.chargeId().toString()));
+  }
+
+  private ReversalResult reverse(String path, ReversalCommand c, Map<String, Object> body) {
+    try {
+      Raw raw =
+          http.post()
+              .uri(path)
+              .header("Idempotency-Key", c.reversalId().toString())
+              .contentType(MediaType.APPLICATION_JSON)
+              .body(JSON.writeValueAsString(body))
+              .exchange((rq, rs) -> new Raw(rs.getStatusCode().value(), read(rs)), false);
+      return ResponseClassifier.classifyReversal(raw.status(), raw.body());
+    } catch (Exception e) {
+      return new ReversalResult.Unknown(e.getClass().getSimpleName() + ": " + e.getMessage());
+    }
+  }
+
+  private static String read(org.springframework.http.client.ClientHttpResponse rs)
+      throws java.io.IOException {
+    return new String(rs.getBody().readAllBytes(), StandardCharsets.UTF_8);
   }
 
   private record Raw(int status, String body) {}

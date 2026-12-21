@@ -12,4 +12,11 @@ public sealed interface OutcomeDecision {
 
   /** Contradicts what is recorded: change nothing, but record it loudly. */
   record Conflict(String reason) implements OutcomeDecision {}
+
+  /**
+   * The gateway reports a successful charge for an attempt we had recorded as not charged. The
+   * customer's money moved. The payment keeps the state the merchant was told; the charge must be
+   * reversed (D-013, D-032).
+   */
+  record LateSuccess(String reason) implements OutcomeDecision {}
 }

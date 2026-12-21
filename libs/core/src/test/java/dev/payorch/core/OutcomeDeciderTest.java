@@ -97,10 +97,37 @@ class OutcomeDeciderTest {
   // ---- contradictions: never silently overwrite ------------------------------------------------
 
   @Test
-  void successAfterAFailureIsAConflict() {
-    // The late-success case; Phase 4 turns this into detection and reversal.
-    assertThat(decide(FAILED, A_DECLINED, O_SUCCEEDED)).isInstanceOf(Conflict.class);
-    assertThat(decide(FAILED, A_FAILED, O_SUCCEEDED)).isInstanceOf(Conflict.class);
+  void successAfterAFailureIsALateSuccessToReverse() {
+    // Phase 4 (D-032): the gateway charged after we recorded the attempt as not charged. Money
+    // moved, so we must not ignore it; we keep the recorded payment state and reverse the charge.
+    assertThat(decide(FAILED, A_DECLINED, O_SUCCEEDED))
+        .isInstanceOf(OutcomeDecision.LateSuccess.class);
+    assertThat(decide(FAILED, A_FAILED, O_SUCCEEDED))
+        .isInstanceOf(OutcomeDecision.LateSuccess.class);
+    assertThat(decide(CAPTURED, A_FAILED, O_SUCCEEDED))
+        .isInstanceOf(OutcomeDecision.LateSuccess.class);
+    assertThat(decide(ROUTING, A_FAILED, O_SUCCEEDED))
+        .isInstanceOf(OutcomeDecision.LateSuccess.class);
+    assertThat(decide(ATTEMPT_PENDING, A_FAILED, O_SUCCEEDED))
+        .isInstanceOf(OutcomeDecision.LateSuccess.class);
+  }
+
+  @Test
+  void aLateSuccessIsOnlyReportedOnce() {
+    // After the first report the attempt is recorded as succeeded, so a repeat is a duplicate.
+    assertThat(decide(CAPTURED, A_SUCCEEDED, O_SUCCEEDED)).isEqualTo(new Duplicate());
+  }
+
+  @Test
+  void aConfirmedSuccessCapturesAPaymentThatWasParkedForReview() {
+    assertThat(decide(NEEDS_REVIEW, A_UNKNOWN, O_SUCCEEDED))
+        .isEqualTo(new Apply(A_SUCCEEDED, PaymentEvent.CONFIRMED_CHARGED, CAPTURED));
+  }
+
+  @Test
+  void otherEvidenceDoesNotAutoResolveAParkedPayment() {
+    assertThat(decide(NEEDS_REVIEW, A_UNKNOWN, O_FAILED)).isInstanceOf(Conflict.class);
+    assertThat(decide(NEEDS_REVIEW, A_UNKNOWN, O_DECLINED)).isInstanceOf(Conflict.class);
   }
 
   @Test
@@ -118,7 +145,6 @@ class OutcomeDeciderTest {
   @Test
   void anOutcomeForAnAttemptWhosePaymentIsInTheWrongStateIsAConflict() {
     assertThat(decide(CREATED, A_PENDING, O_SUCCEEDED)).isInstanceOf(Conflict.class);
-    assertThat(decide(NEEDS_REVIEW, A_UNKNOWN, O_SUCCEEDED)).isInstanceOf(Conflict.class);
     assertThat(decide(CAPTURED, A_PENDING, O_SUCCEEDED)).isInstanceOf(Conflict.class);
   }
 

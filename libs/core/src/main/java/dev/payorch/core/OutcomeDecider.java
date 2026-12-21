@@ -21,8 +21,8 @@ public final class OutcomeDecider {
       case PENDING -> fromPending(payment, outcome);
       case UNKNOWN -> fromUnknown(payment, outcome);
       case SUCCEEDED -> settled(attempt, outcome, AttemptOutcome.SUCCEEDED);
-      case DECLINED -> settled(attempt, outcome, AttemptOutcome.DECLINED);
-      case FAILED -> settled(attempt, outcome, AttemptOutcome.FAILED);
+      case DECLINED -> lateOr(attempt, outcome, AttemptOutcome.DECLINED);
+      case FAILED -> lateOr(attempt, outcome, AttemptOutcome.FAILED);
       case REVERSED ->
           outcome == AttemptOutcome.SUCCEEDED || outcome == AttemptOutcome.UNKNOWN
               ? new Duplicate() // the success is already known, and already reversed
@@ -50,8 +50,13 @@ public final class OutcomeDecider {
     if (outcome == AttemptOutcome.UNKNOWN) {
       return new Duplicate(); // "still don't know" adds nothing
     }
+    if (payment == PaymentState.NEEDS_REVIEW && outcome == AttemptOutcome.SUCCEEDED) {
+      // The deadline passed and we parked it, but now there is proof the customer was charged.
+      return new Apply(
+          AttemptState.SUCCEEDED, PaymentEvent.CONFIRMED_CHARGED, PaymentState.CAPTURED);
+    }
     if (payment != PaymentState.RESOLVING) {
-      // e.g. needs_review: the resolution deadline already passed. Phase 4 decides what to do.
+      // e.g. needs_review with a failure verdict: a human decides, we do not fail over.
       return new Conflict("attempt is unknown but payment is " + payment);
     }
     return switch (outcome) {
@@ -63,6 +68,19 @@ public final class OutcomeDecider {
           new Apply(AttemptState.FAILED, PaymentEvent.CONFIRMED_NOT_CHARGED, PaymentState.ROUTING);
       case UNKNOWN -> new Duplicate();
     };
+  }
+
+  /**
+   * An attempt recorded as not charged now reports success: the gateway charged after all. Money
+   * moved, so this is never ignored.
+   */
+  private static OutcomeDecision lateOr(
+      AttemptState recorded, AttemptOutcome incoming, AttemptOutcome recordedAs) {
+    if (incoming == AttemptOutcome.SUCCEEDED) {
+      return new OutcomeDecision.LateSuccess(
+          "attempt recorded as " + recorded + " later succeeded");
+    }
+    return settled(recorded, incoming, recordedAs);
   }
 
   /**

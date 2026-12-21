@@ -25,6 +25,6 @@ public enum PaymentState {
    * No transition leaves these states (needs_review is resolved by a human, outside the machine).
    */
   public boolean isFinal() {
-    return this == FAILED || this == REFUNDED || this == NEEDS_REVIEW;
+    return this == FAILED || this == REFUNDED;
   }
 }

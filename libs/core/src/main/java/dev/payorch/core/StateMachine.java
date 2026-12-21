@@ -45,7 +45,10 @@ public final class StateMachine {
                 default -> null;
               };
           case CAPTURED -> event == REFUND ? REFUNDED : null;
-          case FAILED, NEEDS_REVIEW, REFUNDED -> null;
+          // Parked for a human: never fails over, but proof that the customer WAS charged captures
+          // it.
+          case NEEDS_REVIEW -> event == CONFIRMED_CHARGED ? CAPTURED : null;
+          case FAILED, REFUNDED -> null;
         };
     return Optional.ofNullable(to);
   }

@@ -161,4 +161,65 @@ class SimulatorContractIT {
             HttpResponse.BodyHandlers.ofString());
     assertThat(truth.body()).contains("\"charges\":1");
   }
+
+  @Test
+  void statusMatchesWhatActuallyHappened() throws Exception {
+    patchAlpha("{\"methods\":{\"card\":{\"successRate\":1,\"timeoutProb\":0," + FAST + "}}}");
+    UUID ok = UUID.randomUUID();
+    client.charge(command(ok));
+    assertThat(client.status(ok)).isEqualTo(dev.payorch.core.StatusAnswer.SUCCEEDED);
+    assertThat(client.status(UUID.randomUUID())).isEqualTo(dev.payorch.core.StatusAnswer.NOT_FOUND);
+
+    patchAlpha(
+        "{\"methods\":{\"card\":{\"successRate\":0,\"declineShare\":1,\"timeoutProb\":0,"
+            + FAST
+            + "}}}");
+    UUID declined = UUID.randomUUID();
+    client.charge(command(declined));
+    assertThat(client.status(declined)).isEqualTo(dev.payorch.core.StatusAnswer.DECLINED);
+
+    patchAlpha(
+        "{\"methods\":{\"card\":{\"successRate\":0,\"declineShare\":0,\"timeoutProb\":0,"
+            + FAST
+            + "}}}");
+    UUID failed = UUID.randomUUID();
+    client.charge(command(failed));
+    assertThat(client.status(failed)).isEqualTo(dev.payorch.core.StatusAnswer.FAILED);
+  }
+
+  @Test
+  void statusSeesAGhostSuccessAndAStatusApiOutageTellsUsNothing() throws Exception {
+    patchAlpha(
+        "{\"timeoutHangMs\":3000,\"methods\":{\"card\":{\"ghostProb\":1,\"timeoutProb\":0,\"successRate\":1}}}");
+    UUID id = UUID.randomUUID();
+    assertThat(client.charge(command(id))).isInstanceOf(GatewayResult.Unknown.class);
+    assertThat(client.status(id)).isEqualTo(dev.payorch.core.StatusAnswer.SUCCEEDED);
+    patchAlpha("{\"methods\":{\"card\":{\"statusApiErrorRate\":1}}}");
+    assertThat(client.status(id)).isEqualTo(dev.payorch.core.StatusAnswer.UNAVAILABLE);
+  }
+
+  @Test
+  void voidOnTheSameDayThenRefundIsRefusedAndReplaysAreIdempotent() throws Exception {
+    patchAlpha("{\"methods\":{\"card\":{\"successRate\":1,\"timeoutProb\":0," + FAST + "}}}");
+    UUID charge = UUID.randomUUID();
+    client.charge(command(charge));
+    UUID rev = UUID.randomUUID();
+    assertThat(client.voidCharge(new ReversalCommand(rev, charge, 10_000)))
+        .isEqualTo(new ReversalResult.Done());
+    assertThat(client.voidCharge(new ReversalCommand(rev, charge, 10_000)))
+        .isEqualTo(new ReversalResult.Done()); // same key: replay
+    assertThat(client.refund(new ReversalCommand(UUID.randomUUID(), charge, 10_000)))
+        .isInstanceOf(ReversalResult.Rejected.class); // already voided
+  }
+
+  @Test
+  void refundCannotExceedTheCapture() throws Exception {
+    patchAlpha("{\"methods\":{\"card\":{\"successRate\":1,\"timeoutProb\":0," + FAST + "}}}");
+    UUID charge = UUID.randomUUID();
+    client.charge(command(charge));
+    assertThat(client.refund(new ReversalCommand(UUID.randomUUID(), charge, 10_000)))
+        .isEqualTo(new ReversalResult.Done());
+    assertThat(client.refund(new ReversalCommand(UUID.randomUUID(), charge, 1)))
+        .isEqualTo(new ReversalResult.Rejected("refund_exceeds_captured"));
+  }
 }
