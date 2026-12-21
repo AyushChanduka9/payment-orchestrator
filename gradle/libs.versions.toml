@@ -8,6 +8,8 @@ junit = "5.12.2"
 # Versions of Spring-managed libraries (Flyway, Postgres driver, Lettuce, Testcontainers...) come
 # from the Spring Boot BOM, so they are not repeated here.
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+jqwik = { module = "net.jqwik:jqwik", version = "1.10.2" }
+wiremock = { module = "org.wiremock:wiremock-standalone", version = "3.13.3" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }

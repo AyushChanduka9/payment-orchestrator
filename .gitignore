@@ -19,3 +19,4 @@ dist/
 .terraform/
 # Tooling
 .claude/settings.local.json
+.jqwik-database
