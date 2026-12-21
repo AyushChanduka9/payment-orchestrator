@@ -22,7 +22,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.random.RandomGenerator;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -69,7 +68,7 @@ class AppConfig {
             new RedisBreakerStore(redis),
             BreakerConfig.defaults(),
             System::currentTimeMillis,
-            RandomGenerator.getDefault()));
+            new java.util.Random()));
   }
 
   @Bean

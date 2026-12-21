@@ -27,7 +27,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.random.RandomGenerator;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -95,7 +94,7 @@ class WorkerConfig {
             new RedisBreakerStore(redis),
             BreakerConfig.defaults(),
             System::currentTimeMillis,
-            RandomGenerator.getDefault()));
+            new java.util.Random()));
   }
 
   @Bean
@@ -126,13 +125,7 @@ class WorkerConfig {
       PaymentDriver driver,
       GatewayClients gateways) {
     return new StatusResolverJob(
-        jdbc,
-        tx,
-        applier,
-        driver,
-        gateways,
-        ResolverConfig.defaults(),
-        RandomGenerator.getDefault());
+        jdbc, tx, applier, driver, gateways, ResolverConfig.defaults(), new java.util.Random());
   }
 
   @Bean
@@ -147,7 +140,7 @@ class WorkerConfig {
   ReversalExecutor reversalExecutor(
       JdbcTemplate jdbc, TransactionTemplate tx, GatewayClients gateways) {
     return new ReversalExecutor(
-        jdbc, tx, gateways, ReversalConfig.defaults(), RandomGenerator.getDefault());
+        jdbc, tx, gateways, ReversalConfig.defaults(), new java.util.Random());
   }
 
   @Bean
