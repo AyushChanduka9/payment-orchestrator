@@ -2,6 +2,10 @@ package dev.payorch.routing;
 
 import dev.payorch.routing.BreakerStore.Snapshot;
 import dev.payorch.routing.BreakerStore.State;
+import dev.payorch.routing.GatewayAvailability.Admission;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
 
@@ -37,18 +41,27 @@ public final class CircuitBreaker {
   }
 
   public boolean allow(String key) {
-    Snapshot s = snapshot(key);
-    long now = clock.getAsLong();
-    switch (s.state()) {
-      case CLOSED:
-        return true;
-      case OPEN:
-        if (now - s.sinceMs() < config.cooldownMs()) return false;
-        store.save(key, new Snapshot(State.HALF_OPEN, now, 0));
-        return probe();
-      default:
-        return probe();
+    return admit(key, snapshot(key)) != Admission.BLOCKED;
+  }
+
+  /**
+   * {@link #allow} for several keys with one read, saying which admissions are half-open probes.
+   */
+  public Map<String, Admission> admitAll(List<String> keys) {
+    Map<String, Snapshot> snapshots = store.loadAll(keys);
+    Map<String, Admission> out = new LinkedHashMap<>();
+    for (String k : keys) out.put(k, admit(k, snapshots.getOrDefault(k, Snapshot.closed(0))));
+    return out;
+  }
+
+  private Admission admit(String key, Snapshot s) {
+    if (s.state() == State.CLOSED) return Admission.NORMAL;
+    if (s.state() == State.OPEN) {
+      long now = clock.getAsLong();
+      if (now - s.sinceMs() < config.cooldownMs()) return Admission.BLOCKED;
+      store.save(key, new Snapshot(State.HALF_OPEN, now, 0));
     }
+    return probe() ? Admission.PROBE : Admission.BLOCKED;
   }
 
   private boolean probe() {

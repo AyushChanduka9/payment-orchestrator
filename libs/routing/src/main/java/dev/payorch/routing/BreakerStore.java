@@ -1,5 +1,9 @@
 package dev.payorch.routing;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
  * Where circuit-breaker state lives. In memory for tests, Redis in the services so every API
  * instance sees the same state. Writes are last-writer-wins: a breaker is a load-shedding hint, not
@@ -22,6 +26,16 @@ public interface BreakerStore {
   record Counts(int total, int failures) {}
 
   Snapshot load(String key);
+
+  /** Snapshots for several keys; missing ones are absent. Redis answers this in one round trip. */
+  default Map<String, Snapshot> loadAll(List<String> keys) {
+    Map<String, Snapshot> out = new HashMap<>();
+    for (String k : keys) {
+      Snapshot s = load(k);
+      if (s != null) out.put(k, s);
+    }
+    return out;
+  }
 
   void save(String key, Snapshot snapshot);
 

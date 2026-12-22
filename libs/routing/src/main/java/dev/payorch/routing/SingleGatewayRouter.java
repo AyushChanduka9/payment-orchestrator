@@ -1,7 +1,6 @@
 package dev.payorch.routing;
 
 import dev.payorch.core.PaymentMethod;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -20,11 +19,11 @@ public final class SingleGatewayRouter implements Router {
   }
 
   @Override
-  public Optional<String> choose(RoutingRequest request) {
+  public RoutingDecision decide(RoutingRequest request) {
     boolean eligible =
         methods.contains(request.method())
             && currencies.contains(request.currency())
             && !request.triedGateways().contains(gateway);
-    return eligible ? Optional.of(gateway) : Optional.empty();
+    return RoutingDecision.fixed(eligible ? gateway : null, "only gateway");
   }
 }
