@@ -1,10 +1,10 @@
 # Demo script: 2 minutes
 
-**Before:** `make up-observability`, open http://localhost:3000. Send some traffic first, so that nothing is cold: press **Start the demo** once, let it finish, and start the real one after that.
+**Before:** `make up-observability`, open http://localhost:3000/live. Send some traffic first, so that nothing is cold: press **Start the demo** once, let it finish, and start the real one after that.
 
 | Time | Do | Say |
 | --- | --- | --- |
-| 0:00 | Overview page. Press **Start the demo** | "A merchant sends one request; this engine picks one of three payment gateways. All three are simulated, so I can break them on purpose and I know what they really did." |
+| 0:00 | Live console (`/live`). Press **Start the demo** | "A merchant sends one request; this engine picks one of three payment gateways. All three are simulated, so I can break them on purpose and I know what they really did." |
 | 0:15 | Point at the traffic split | "It learns from live results. It draws a plausible success rate for each gateway and takes the best, so it keeps trying the others a little. That is Thompson sampling." |
 | 0:45 | Alpha starts failing | "Alpha just broke. Nobody told the engine." |
 | 0:55 | Alpha's share drops | "Traffic is moving away. The success rate of customers hardly moves, because declined payments get a second chance somewhere else." |
@@ -12,6 +12,12 @@
 | 1:25 | Point at an attempt that was `unknown` | "This one got no answer. The easy thing would be to try the next gateway, and that is how people get charged twice. So it waits, asks the gateway, and only fails over once it is certain that no money moved." |
 | 1:45 | Back to the overview; alpha recovers at 1:40 | "Alpha is healthy again and gets its traffic back, thanks to those few exploring payments." |
 | 1:55 | Terminal: `python scripts/compare-truth.py` | "And the proof: every charge the gateways really made, compared with our books. No customer paid twice." |
+
+## The 30-second version
+
+Open `/checkout`, choose **Charged, but the answer gets lost** and pay. "The gateway took the money and nobody told us. The simple thing is to try the next one, and the customer pays twice. Watch: it asks first, finds the charge, and stops. Below is what the gateways really did; the engine never sees that table."
+
+Then **The gateway says no, then charges anyway**: "Here two charges really happen, and no engine can prevent it. It has to notice and send one back."
 
 ## If they ask for more
 

@@ -339,6 +339,10 @@ Scenarios are versioned files in `bench/scenarios/`, each a timeline of config c
 
 `POST /sim/scenarios/{name}/start` runs a scenario; the simulator exposes its ground truth (what really happened to every charge) for the invariant checker and the benchmark reports. `POST /sim/drive/{name}/start` runs a scenario and also sends its payments to the engine, one run at a time; the dashboard uses it (D-059). `live-demo` is a seventh, three-minute scenario for showing a degradation live; the six above are the ones for tests and benchmarks.
 
+### Test cards
+
+An instrument named `test_ok`, `test_declined`, `test_down`, `test_lost`, `test_ghost` or `test_double` (for UPI with a bank, `test_ok@arkb`) decides the outcome instead of chance. The fault hits the first gateway that sees the payment's reference; later ones succeed. Scenario traffic never uses these names, so benchmarks are not affected. `GET /sim/charges?reference=` returns the true charges of one payment (D-076).
+
 ## Ledger and reconciliation-lite
 
 Every money movement is recorded as balanced double-entry ledger lines, and a daily job checks the engine’s records against each gateway’s settlement report. Both exist to prove that no money is lost or duplicated.
@@ -398,6 +402,8 @@ OpenTelemetry spans for the API request, routing decision, each gateway call, st
 - **Payment explorer:** search a payment, see its attempt timeline, the routing decision with scores, webhooks received and ledger lines.
 - **Exceptions:** `needs_review` payments, double-charge detections and reconciliation exceptions.
 - **Scenario control:** start a simulator scenario and watch the system react.
+- **Checkout** (`/checkout`, D-077): a pretend shop. The visitor picks a test card, pays, and sees the engine's steps next to what the gateways really did.
+- **Landing page** (`/`, D-078): what the project is and what was measured. The operator screens start at `/live`.
 
 The browser only talks to the dashboard's own server, which holds the admin key and asks the engine, the simulator and Prometheus. Pages poll every 2 seconds. There is no login: the dashboard is bound to `127.0.0.1` and must get a login or stay private before any deployment (D-058).
 
@@ -470,7 +476,7 @@ The system deploys to AWS with Terraform, is built and released by GitHub Action
 
 ## Build phases
 
-Build in ten phases, in order. Each phase ends with working, tested code and a short explainer in `docs/learn/`. Do not start a phase until the previous one meets its exit check.
+Build in eleven phases, in order. Each phase ends with working, tested code and a short explainer in `docs/learn/`. Do not start a phase until the previous one meets its exit check.
 
 1. **Foundations.** Monorepo, docker compose (Postgres, Redis, services), CI with lint, type-check and tests, migrations, health endpoints, logging and tracing setup.
    - Exit: `make up` and `make test` work from a fresh clone.
@@ -492,6 +498,8 @@ Build in ten phases, in order. Each phase ends with working, tested code and a s
    - Exit: every number is reproducible from a documented command.
 10. **Cloud and docs.** Terraform stack, CD pipeline, cost controls; final README, `ARCHITECTURE.md`, `DECISIONS.md`, a 2-minute demo script.
     - Exit: deploy from scratch, run a scenario in the cloud, tear down with `make down-cloud`.
+11. **Checkout and landing page.** Test cards in the simulator, a shop checkout that shows what the engine and the gateways did, a public-style landing page. Plan: `docs/plans/phase-11.md`.
+    - Exit: every test card ends as promised on the real stack (`scripts/e2e-checkout.py`), with at most one charge kept.
 
 ## Acceptance criteria and metrics to report
 

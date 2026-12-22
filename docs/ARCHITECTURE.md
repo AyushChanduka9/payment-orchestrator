@@ -65,7 +65,7 @@ created -> routing -> attempt_pending --+-- succeeded -----------> captured -> r
 | `libs/engine` | Outcome gate, driver, ledger, repositories, metrics |
 | `libs/gateway-adapters`, `libs/queue`, `libs/observability` | One outside thing each |
 | `services/payments-api`, `services/payments-worker` | HTTP and jobs around the engine |
-| `simulator`, `dashboard` | TypeScript |
+| `simulator`, `dashboard` (also the landing page and the pretend shop, D-077) | TypeScript |
 | `infra/terraform` | `bootstrap` (stays) and `stack` (created and destroyed as one) |
 
 ## In AWS

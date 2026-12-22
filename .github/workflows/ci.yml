@@ -51,6 +51,7 @@ jobs:
           curl -fsS localhost:8081/actuator/health
           curl -fsS localhost:4000/health
           curl -fsS localhost:3000/api/routing
+          python3 scripts/e2e-checkout.py
       - if: failure()
         run: docker compose --profile observability logs --no-color
       - if: always()

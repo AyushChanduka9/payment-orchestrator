@@ -421,3 +421,30 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 - HTTP Basic over HTTPS, one shared password, plus an address allow-list in front. Enough for a demo with one operator. A team would need accounts and a record of who changed what.
 - A browser adds that password to requests from other websites as well, so the check that changes come from our own page stays.
 - Without an own domain the certificate is self-signed. The browser warns, but the password never travels unencrypted.
+
+## Phase 11: Checkout and landing page
+
+### D-076: Test cards, and the fault belongs to the first gateway
+- **Problem:** a visitor should be able to cause one exact failure and see it end well, every time.
+- **Options:** switch a gateway's configuration for a moment, or let the payment itself carry the wish, as the test cards of real providers do.
+- **Choice:** the payment. Changing a gateway would hit everybody else's payments, has to be undone even if the browser is closed, and two visitors would disturb each other.
+- **The first gateway that sees the payment fails, whichever that is.** With "alpha fails", the adaptive router would avoid alpha after a few tries, rightly, and the demo would show nothing.
+- `test_ghost` also loses the webhook. Otherwise the webhook answers within a second and nobody sees the engine asking.
+- **The engine knows nothing about test cards.** They live only in the simulator, so the demo runs exactly the code that every other payment runs.
+- Resetting the simulator is locked for 30 seconds after a test charge, for the reason in D-059: a gateway that has forgotten a charge would say "never charged".
+- **Tradeoff:** the failures are real for the statistics too. Somebody who breaks many payments pushes traffic away from the gateways that failed, until those results are too old to count.
+
+### D-077: The dashboard's server is also the shop
+- **The browser names a card and a method, nothing else.** Price and merchant key stay on the server, and an order with any extra field is refused. A shop that takes the price from the browser sells at the customer's price.
+- **The browser makes the idempotency key, once per order.** If the answer gets lost between browser and shop, sending the order again is safe. That is the same problem as between engine and gateway, one step earlier.
+- The shop pays through the public API with its own key, like any merchant. Only the "what the engine did" part uses the admin key.
+- The page finds the payment by the order's key, not by the payment's id. The id is only in the answer, and the answer can take seconds, which are the interesting ones.
+- **"What the gateways really did" comes from the simulator, not from us.** An engine that grades itself proves nothing.
+- **Tradeoff:** one server now holds two keys. Fine for a demo; a real shop would be a separate program without the admin key.
+
+### D-078: A landing page that cannot exaggerate
+- The structure is inspired by hyperswitch.io, an open-source payment platform: dark opening, one large picture, tiles with numbers. Text, drawing and colours are our own.
+- **Every measured number on it carries the sentence of `RESULTS.md` it comes from, and a test compares them.** If a new benchmark changes the results, the test fails until the page is right.
+- It also shows the goals that were missed. Without them, the good numbers would be harder to believe.
+- The picture is SVG computed from box coordinates, without a 3D library or image files. It stops for people who asked their system for less motion, and everybody can pause it.
+- The operator screens moved from `/` to `/live`.
