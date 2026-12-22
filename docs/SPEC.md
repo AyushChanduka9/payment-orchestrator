@@ -143,11 +143,14 @@ The `resolving` state is the core safety rule: an unknown outcome is investigate
 | `idempotency_keys` | merchant id, key, request hash, status, stored response, expiry | unique (merchant id, key) |
 | `routing_decisions` | attempt id, strategy, candidates with scores and stats snapshot, chosen gateway, reason, exploration flag, whether stats were available | one row per attempt, written in the attempt's transaction |
 | `gateway_configs` | gateway, method, currencies, fee schedule, enabled flag, static priority | one row per gateway and method; unique priority per method; edited by admin; cached in memory for 5 s |
-| `refunds` | id, payment id, amount, state, gateway reference | refund total never exceeds the captured amount |
-| `ledger_entries` | journal id, account, debit or credit, amount, currency, payment id, created at | append-only; every journal balances |
+| `refunds` | id (also the gateway idempotency key), payment id, attempt id, gateway, amount, state (`pending`, `succeeded`, `failed`, `needs_review`), gateway reference, retry schedule | refund total never exceeds the captured amount: `payments.refund_reserved_minor` has a CHECK |
+| `ledger_journals` | id, event, reference id (attempt, refund or reversal), payment id, currency, created at | unique (event, reference id): each money event is booked once |
+| `ledger_entries` | journal id, line number, account, debit or credit, amount | append-only; every journal balances at commit; both enforced by triggers |
 | `inbound_webhook_events` | gateway, event id, event type, raw payload, received at, processed at, result | unique (gateway, event id). Only events with a valid signature are stored (D-028), so there is no `signature_valid` column |
 | `outbox_events` | id, aggregate id, event type, payload, published at | written in the same transaction as the state change |
-| `recon_exceptions` | gateway, settlement date, attempt id, exception type, details, resolved | one row per difference found |
+| `settlement_files` | gateway, date, SHA-256, content as received | unique (gateway, date, checksum) |
+| `recon_runs` | gateway, date, file, checked-through time, open exceptions | one row per run |
+| `recon_exceptions` | gateway, settlement date, attempt id, exception type, subject, details, first and last seen, resolved at | one row per difference found, however often the job runs |
 
 ## Public API contracts
 
@@ -158,7 +161,7 @@ Every write endpoint requires an `Idempotency-Key` header, and every amount is a
 | `POST /v1/payments` | Create a payment and start routing | Body: `amount_minor`, `currency`, `method` (card, upi, netbanking), `instrument` (simulated card BIN or UPI handle or bank code), `customer_ref`, `metadata`. Returns the payment with its current state |
 | `GET /v1/payments/{id}` | Read a payment and its attempts | Includes the attempt timeline |
 | `GET /v1/payments/{id}/decision` | Explain the routing decisions | Candidates, scores, chosen gateway and reason, per attempt |
-| `POST /v1/payments/{id}/refunds` | Refund a captured payment, fully or partly | Idempotent; refund total can never exceed the captured amount |
+| `POST /v1/payments/{id}/refunds` | Refund a captured payment, fully or partly | Body: `amount_minor`. Returns `202` with a `pending` refund; the worker carries it out and `GET /v1/payments/{id}` shows the result. Idempotent; refund total can never exceed the captured amount (`422 refund_exceeds_captured`); only a captured payment qualifies (`409 payment_not_refundable`) |
 | `POST /v1/gateways/{gateway}/webhooks` | Receive gateway events | HMAC signature verified; deduplicated by event id |
 | `GET /v1/routing/stats` | Live stats per gateway, method and bank | Success rate, latency, breaker state |
 | `PUT /v1/routing/strategy` | Switch routing strategy | `static`, `success_rate`, `cost_aware` |
@@ -280,7 +283,7 @@ Each gateway × method pair has a breaker with three states. It opens when the e
 
 Verify the HMAC signature over the raw bytes **before** touching the database, in constant time; a bad signature gets `401` and nothing is stored (D-028). Then, in one transaction: insert the event with `ON CONFLICT (gateway, event_id) DO NOTHING` (a conflict means a duplicate: acknowledge and stop), apply it through the same `applyAttemptOutcome` path the HTTP response uses, and record a `result` (`applied`, `duplicate`, `conflict`, `unknown_attempt`, `amount_mismatch`, `ignored`, `unsupported_type`). A failure rolls the whole transaction back, including the event row, and returns 5xx so the gateway's retry gets a clean second chance. Webhooks may arrive late, twice or out of order; the outcome decider handles all three.
 
-Outbox event types written with the state change: `payment.created`, `payment.captured`, `payment.failed`, `payment.resolving`, `payment.needs_review`. Delivery is at least once and consumers dedupe on the event id.
+Outbox event types written with the state change: `payment.created`, `payment.captured`, `payment.failed`, `payment.resolving`, `payment.needs_review`, `payment.refunded`, and `refund.created`, `refund.succeeded`, `refund.failed`, `refund.needs_review`. Delivery is at least once and consumers dedupe on the event id.
 
 ### Invariants (always true, checked continuously)
 
@@ -302,7 +305,7 @@ Use invented gateway names (for example Alpha, Beta and Gamma), never real brand
 - `GET /charges/{idempotency_key}`: returns the true status, including charges that succeeded but whose response was lost.
 - `POST /refunds` and `POST /voids`, both idempotent.
 - Signed webhooks back to the engine for every charge and refund event.
-- A daily settlement report (CSV) listing what the gateway believes it captured, used by reconciliation.
+- A daily settlement report (CSV) listing what the gateway believes it captured, used by reconciliation. Refund and void rows carry the client's idempotency key. Mistakes can be injected into the report without changing the ground truth (`PUT /sim/gateways/{gateway}/settlement-faults`).
 
 ### Configurable behaviour
 
@@ -336,9 +339,10 @@ Every money movement is recorded as balanced double-entry ledger lines, and a da
 
 ### Ledger
 
-- Accounts: `gateway_clearing:<gateway>`, `merchant_payable:<merchant>`, `fees_expense:<gateway>`, `refunds_payable:<merchant>`.
-- A capture of amount A with fee f writes: debit gateway clearing A − f (what the gateway will settle), debit fees expense f, credit merchant payable A. Debits and credits both total A. Document the chart of accounts in `DECISIONS.md`.
-- A refund or a double-charge reversal writes the opposite entries.
+- Accounts: `gateway_clearing:<gateway>` (what it owes us), `merchant_payable:<merchant>`, `gateway_fees:<gateway>`, `refunds_payable:<merchant>` (promised to the merchant's customer, not yet confirmed), `customer_refunds_payable` (charges made by mistake).
+- The merchant bears the gateway fee (D-014, D-048). A capture of amount A with fee f writes: debit clearing A, credit merchant payable A; then debit fees f, credit clearing f; then debit merchant payable f, credit fees f. The merchant is owed A − f.
+- A refund writes two journals: when requested, debit merchant payable, credit refunds payable; when confirmed, debit refunds payable, credit clearing. A refused refund reverses the first.
+- A double charge or late success writes debit clearing, credit customer refunds payable, and the opposite once reversed. The merchant's balance is never touched, and we absorb the fee.
 - Ledger lines are immutable. Corrections are new lines, never edits.
 - Each journal entry is written in the same transaction as the state change that caused it.
 
@@ -347,9 +351,11 @@ Every money movement is recorded as balanced double-entry ledger lines, and a da
 The job runs daily (and on demand) per gateway:
 
 1. Load the gateway’s settlement CSV, idempotently by file checksum.
-2. Match each settlement row to an attempt by idempotency key.
-3. Classify every difference: missing in the engine, missing at the gateway, amount mismatch, status mismatch.
+2. Match each settlement row to an attempt, refund or reversal by idempotency key. Movements newer than a grace period (10 minutes) are left for a later run, and a movement near midnight is looked for in the neighbouring day's report too.
+3. Classify every difference: missing in the engine, missing at the gateway, amount mismatch, fee mismatch, status mismatch.
 4. Write each one to a `recon_exceptions` table, and show them in the dashboard.
+
+The job only reports; it never changes a payment or the ledger (D-051). On demand: `POST /internal/recon/runs?gateway=&date=` on the worker, with the admin key.
 
 A ghost success that the status resolver missed shows up here as “missing in the engine.” This is the last safety net.
 
