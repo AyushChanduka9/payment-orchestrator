@@ -10,6 +10,7 @@ x-java-service: &java-service
     DB_USER: payorch
     DB_PASSWORD: payorch
     REDIS_HOST: redis
+    PAYORCH_ADMIN_KEY: ${ADMIN_KEY:-admin_key_dev}
     # static, success-rate or cost-aware
     PAYORCH_ROUTING_STRATEGY: ${ROUTING_STRATEGY:-success-rate}
     # `make up-observability` sets this to otlp and starts Tempo. The agent adds trace_id to logs
@@ -34,7 +35,7 @@ services:
       POSTGRES_USER: payorch
       POSTGRES_PASSWORD: payorch
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -46,7 +47,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -87,7 +88,7 @@ services:
       simulator:
         condition: service_healthy
     ports:
-      - "${API_PORT:-8080}:8080"
+      - "127.0.0.1:${API_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
       interval: 5s
@@ -110,7 +111,7 @@ services:
       PAYORCH_RECON_DAILY: "false"
       PAYORCH_GATEWAYS_BASE_URL: http://simulator:4000/gateways
     ports:
-      - "${WORKER_PORT:-8081}:8081"
+      - "127.0.0.1:${WORKER_PORT:-8081}:8081"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
       interval: 5s
@@ -128,15 +129,45 @@ services:
       SCENARIO_DIR: /app/bench/scenarios
       # Gateways deliver webhooks to POST {base}/{gateway}/webhooks on the engine.
       SIM_WEBHOOK_BASE_URL: http://payments-api:8080/v1/gateways
+      # Scenario runs started from the dashboard send their payments here.
+      DRIVE_API_URL: http://payments-api:8080
     volumes:
       - ./bench/scenarios:/app/bench/scenarios:ro
     ports:
-      - "${SIM_PORT:-4000}:4000"
+      - "127.0.0.1:${SIM_PORT:-4000}:4000"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health"]
       interval: 5s
       timeout: 3s
       retries: 20
+
+  # Every port in this file is bound to 127.0.0.1: the dev keys are published in this repository.
+  # The dashboard has no login, so it must stay unreachable from other machines (D-058).
+  dashboard:
+    image: payment-orchestrator-dashboard
+    profiles: [observability]
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    environment:
+      API_URL: http://payments-api:8080
+      SIM_URL: http://simulator:4000
+      PROMETHEUS_URL: http://prometheus:9090
+      GRAFANA_URL: http://localhost:${GRAFANA_PORT:-3001} # opened by the browser, not by the server
+      ADMIN_KEY: ${ADMIN_KEY:-admin_key_dev}
+    depends_on:
+      payments-api:
+        condition: service_healthy
+      simulator:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
 
   # Metrics and traces, only with `--profile observability`. Reachable from this machine only.
   prometheus:

@@ -116,8 +116,9 @@ public class PaymentExplorer {
     out.put(
         "unexpected_charges",
         rows(
-            "SELECT payment_id, attempt_id, gateway, reason, state, amount_minor, created_at,"
-                + " completed_at FROM reversals ORDER BY id DESC LIMIT ?",
+            "SELECT r.payment_id, r.attempt_id, r.gateway, r.reason, r.state, r.amount_minor, p.currency,"
+                + " r.created_at, r.completed_at FROM reversals r JOIN payments p ON p.id = r.payment_id"
+                + " ORDER BY r.id DESC LIMIT ?",
             EXCEPTIONS));
     out.put(
         "reconciliation",

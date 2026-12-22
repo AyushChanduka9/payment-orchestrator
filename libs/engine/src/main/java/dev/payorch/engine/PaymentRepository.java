@@ -192,7 +192,7 @@ public class PaymentRepository {
   /** Why each attempt went where it did, in attempt order, JSON-ready. */
   public List<Map<String, Object>> decisions(UUID paymentId) {
     return jdbc.query(
-        "SELECT a.id, a.attempt_no, a.state, d.strategy, d.gateway, d.reason, d.exploration,"
+        "SELECT a.id, a.attempt_no, a.state, a.unknown_at, d.strategy, d.gateway, d.reason, d.exploration,"
             + " d.stats_available, d.candidates, d.created_at"
             + " FROM routing_decisions d JOIN payment_attempts a ON a.id = d.attempt_id"
             + " WHERE a.payment_id = ? ORDER BY a.attempt_no",
@@ -201,6 +201,7 @@ public class PaymentRepository {
           m.put("attempt_id", rs.getObject("id", UUID.class).toString());
           m.put("attempt_no", rs.getInt("attempt_no"));
           m.put("attempt_state", rs.getString("state"));
+          m.put("attempt_was_unknown", rs.getTimestamp("unknown_at") != null);
           m.put("gateway", rs.getString("gateway"));
           m.put("strategy", rs.getString("strategy"));
           m.put("reason", rs.getString("reason"));

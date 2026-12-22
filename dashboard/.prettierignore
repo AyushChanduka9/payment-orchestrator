@@ -1,0 +1,4 @@
+.next
+next-env.d.ts
+# next build rewrites this file in its own style
+tsconfig.json

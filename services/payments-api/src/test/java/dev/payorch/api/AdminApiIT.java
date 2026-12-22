@@ -299,6 +299,7 @@ class AdminApiIT {
     assertThat(d.get("payment").get("state").asText()).isEqualTo("captured");
     assertThat(d.get("payment").get("attempts")).hasSize(1);
     assertThat(d.get("decisions")).hasSize(1);
+    assertThat(d.get("decisions").get(0).get("attempt_was_unknown").asBoolean()).isFalse();
     assertThat(d.get("webhooks")).hasSize(1);
     assertThat(d.get("webhooks").get(0).get("event_type").asText()).isEqualTo("charge.succeeded");
     assertThat(d.get("webhooks").get(0).get("result").asText()).isEqualTo("duplicate");

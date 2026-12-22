@@ -13,7 +13,7 @@ up: ## Build and start the whole local stack; returns when every service is heal
 	docker compose up -d --build --wait
 
 up-observability: export TRACES_EXPORTER = otlp
-up-observability: ## Like `up`, plus Prometheus, Tempo and Grafana (http://localhost:3001)
+up-observability: ## Like `up`, plus Prometheus, Tempo and Grafana (http://localhost:3001) and the dashboard (http://localhost:3000)
 	docker compose --profile observability up -d --build --wait
 
 down: ## Stop the local stack and delete its data volume
@@ -38,7 +38,7 @@ test-ts:
 
 fmt: ## Auto-format Java and TypeScript
 	$(GRADLEW) spotlessApply
-	$(PNPM) exec prettier --write .
+	$(PNPM) -r exec prettier --write .
 
 SCENARIO ?= degradation
 SEED ?= 42
