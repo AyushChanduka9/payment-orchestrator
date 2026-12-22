@@ -18,7 +18,7 @@ empty_stack() { # waits until nothing is in flight, then clears the throwaway st
     if [ "$($1 exec -T postgres psql -U payorch -d payorch -Atc "$sql")" = 0 ]; then
       # the ledger refuses TRUNCATE, so triggers are switched off for this one session
       $1 exec -T postgres psql -q -U payorch -d payorch -v ON_ERROR_STOP=1 -c "set session_replication_role = replica;
-        truncate payments, payment_attempts, refunds, reversals, routing_decisions, idempotency_keys, outbox_events,
+        truncate merchant_webhooks, payments, payment_attempts, refunds, reversals, routing_decisions, idempotency_keys, outbox_events,
         inbound_webhook_events, ledger_journals, ledger_entries, settlement_files, recon_runs, recon_exceptions" &&
         $1 exec -T redis redis-cli flushall >/dev/null
       return
