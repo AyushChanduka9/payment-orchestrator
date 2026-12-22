@@ -1,4 +1,4 @@
-import { VirtualClock } from '../core/clock.js';
+import { VirtualClock, type Cancel } from '../core/clock.js';
 import { CaptureSink } from '../gateway/webhooks.js';
 import { GATEWAYS, type GatewayName } from '../model/config.js';
 import { Simulator } from '../simulator.js';
@@ -19,17 +19,25 @@ export const DEV_SECRETS: Record<GatewayName, string> = {
  * Reset the simulator to `seed`, load the scenario's starting config and schedule its timeline
  * on the simulator's clock (t = 0 is "now"). Traffic is not started here: in live runs it comes
  * from outside (the engine); virtual runs schedule it with `scheduleTraffic`.
+ *
+ * Returns how to end it early: the rest of the timeline is dropped and the gateways go back to their
+ * starting config. Charges and webhooks in flight are left alone, because the engine still needs
+ * them.
  */
-export function startScenario(sim: Simulator, scenario: Scenario, seed: number): void {
+export function startScenario(sim: Simulator, scenario: Scenario, seed: number): Cancel {
   sim.reset(seed);
   const baseline = baselineConfigs(scenario);
   for (const g of GATEWAYS) sim.setConfig(g, structuredClone(baseline[g]));
-  for (const entry of scenario.timeline) {
+  const cancels = scenario.timeline.map((entry) =>
     sim.clock.schedule(entry.atSec * 1000, () => {
       if ('reset' in entry) sim.setConfig(entry.gateway, structuredClone(baseline[entry.gateway]));
       else sim.patchConfig(entry.gateway, entry.patch);
-    });
-  }
+    }),
+  );
+  return () => {
+    for (const cancel of cancels) cancel();
+    for (const g of GATEWAYS) sim.setConfig(g, structuredClone(baseline[g]));
+  };
 }
 
 export function scheduleTraffic(sim: Simulator, items: TrafficItem[]): void {

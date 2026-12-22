@@ -8,6 +8,9 @@ const envSchema = z.object({
   SCENARIO_DIR: z.string().min(1).default('../bench/scenarios'),
   /** e.g. http://payments-api:8080/v1/gateways. Unset => webhooks are not sent. */
   SIM_WEBHOOK_BASE_URL: z.url().optional(),
+  /** The engine that dashboard runs send payments to. Unset => such runs are refused. */
+  DRIVE_API_URL: z.url().optional(),
+  DRIVE_API_KEY: z.string().min(1).default('test_key_dev_merchant_1'),
 });
 
 export type Config = z.infer<typeof envSchema>;

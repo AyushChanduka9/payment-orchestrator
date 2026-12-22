@@ -8,6 +8,9 @@ const app = buildServer({
   ...(config.SIM_WEBHOOK_BASE_URL === undefined
     ? {}
     : { webhookBaseUrl: config.SIM_WEBHOOK_BASE_URL }),
+  ...(config.DRIVE_API_URL === undefined
+    ? {}
+    : { drive: { api: config.DRIVE_API_URL, key: config.DRIVE_API_KEY } }),
 });
 
 try {

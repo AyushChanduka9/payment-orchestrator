@@ -13,6 +13,8 @@ export interface ServerOptions {
   /** Where signed webhooks are sent (`${base}/${gateway}/webhooks`). Unset => webhooks are off. */
   webhookBaseUrl?: string;
   logger?: boolean;
+  /** Where the dashboard's scenario runs send their payments. Unset => such runs are refused. */
+  drive?: { api: string; key: string; pollMs?: number };
 }
 
 export function buildServer(opts: ServerOptions = {}): FastifyInstance {
@@ -31,6 +33,6 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   app.get('/health', () => ({ status: 'UP', service: 'simulator' }));
   gatewayRoutes(app, sim);
-  simRoutes(app, sim, opts.scenarioDir ?? '../bench/scenarios');
+  simRoutes(app, sim, opts.scenarioDir ?? '../bench/scenarios', opts.drive);
   return app;
 }
