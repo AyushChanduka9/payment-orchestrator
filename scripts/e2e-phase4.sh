@@ -53,6 +53,9 @@ expect "attempts" "$(attempts $id)" "alpha:succeeded"
 echo "== 2. alpha hard-down (soft failures): fail over to beta"
 sim_reset; patch alpha '{"successRate":0,"declineShare":0}' >/dev/null
 id=$(pay "e2e-failover-$$" | cut -d' ' -f2)
+# The "failed" webhook can beat the HTTP answer. Then the webhook's thread does the failover and the
+# merchant gets a 202 while beta is still being asked.
+wait_state $id captured 10
 expect "captured" "$(psql "select state from payments where id='$id'")" captured
 expect "attempts" "$(attempts $id)" "alpha:failed -> beta:succeeded"
 expect "exactly one real charge" "$(true_charges e2e-e2e-failover-$$)" 1

@@ -7,7 +7,7 @@ endif
 # corepack ships with Node, so nobody needs a global pnpm install.
 PNPM ?= corepack pnpm
 
-.PHONY: up up-observability down test test-java test-ts fmt logs ps clean bench deploy up-cloud sim-run sim-hash sim-drive
+.PHONY: up up-observability down test test-java test-ts fmt logs ps clean bench deploy up-cloud sim-run sim-hash sim-drive chaos invariants
 
 up: ## Build and start the whole local stack; returns when every service is healthy
 	docker compose up -d --build --wait
@@ -51,6 +51,12 @@ sim-hash: ## Print only the ground-truth hash. Run it twice: identical runs prin
 
 sim-drive: ## Run a scenario live against the running stack (make sim-drive SCENARIO=degradation SEED=42)
 	$(PNPM) --filter simulator run drive $(SCENARIO) --seed $(SEED)
+
+chaos: ## All seven chaos tests on a throwaway stack, with the invariant checker after each
+	bash scripts/chaos-all.sh
+
+invariants: ## Check every invariant of the running stack, also against what the gateways really did
+	python scripts/check-invariants.py
 
 clean:
 	$(GRADLEW) clean

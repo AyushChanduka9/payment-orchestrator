@@ -42,11 +42,14 @@ for s in "$@"; do
   empty_stack "$dc" || { echo "payments never settled before $s"; rc=1; break; }
   { echo "== $s (seed $SEED)"
     (cd simulator && corepack pnpm run drive "$s" --seed "$SEED" --out "../$OUT/$s.json") || echo "  FAIL the driver reported errors"
+    # First: verify-books injects mistakes into the settlement reports.
+    python scripts/check-invariants.py ledger
     python scripts/verify-books.py ledger
   } > "$OUT/$s.log" 2>&1
   grep -q "^  FAIL" "$OUT/$s.log" && rc=1
   grep -q "^failures: 0" "$OUT/$s.log" || rc=1
-  grep -E "^==|PASS|FAIL|^       |counts:|injected|failures:|\"errors\"|\"refunds\"" "$OUT/$s.log"
+  grep -q "^invariant violations: 0" "$OUT/$s.log" || rc=1
+  grep -E "^==|PASS|FAIL|^       |counts:|injected|failures:|violations:|\"errors\"|\"refunds\"" "$OUT/$s.log"
 done
 rm -f "$OUT/warmup.log"
 echo "overall: $([ $rc = 0 ] && echo OK || echo FAILED)"; exit $rc

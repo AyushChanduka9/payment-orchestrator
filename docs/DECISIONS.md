@@ -320,3 +320,29 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 - The code that sends a scenario's traffic was a command-line script. It is now shared: the simulator can run it too, so one click starts the scenario and its traffic together. The simulator already holds the scenarios and the clock; a second service for this would add nothing.
 - **One run at a time, and the next has to wait until every payment has settled.** Starting a scenario resets the simulator. A gateway that has forgotten a charge would tell the engine "never charged" about a charge that happened, and the engine would rightly believe it and fail over. The other endpoints that reset the simulator are locked during a run for the same reason.
 - "Stop" ends the traffic and puts the gateways back to normal, but leaves charges and webhooks in flight alone.
+
+## Phase 8: Hardening
+
+### D-060: The invariant checker looks from two sides
+- **Inside:** two SQL files in `db/checks`, where every returned row is a violation. The worker runs them every minute (`invariant_violations`), the tests run them after every integration test, a person can run them with psql. All use the same files.
+- **Outside:** `scripts/check-invariants.py` also compares with the simulator's ground truth. This is needed: we made the engine "forget" a real charge in a way that was consistent in its own books, and both SQL files found nothing. Only the comparison did. In production, the settlement report plays this role (reconciliation).
+- **It never repairs.** A violation means the code has a bug, and an automatic repair would hide it.
+- If the check itself fails, the metric is NaN, not 0. Zero would claim that all is well.
+- **Tradeoff:** the checks scan whole tables. That is fine here; with years of data they would look only at recently changed payments.
+
+### D-061: Tests are checked by default and must say why not
+- A JUnit extension, found automatically, checks the invariants after each integration test. Tests that build impossible rows by hand carry `@BrokenOnPurpose("why")`. A new test is covered without anyone remembering to ask.
+- Turning it on flagged 34 tests. All were hand-made rows, not engine bugs. Where possible the test now goes through the real engine instead (all reversal tests, for example); the rest are labelled.
+
+### D-062: One property test against the real database, not a model
+- **Options:** test the pure state machine with random events (already done in `libs/core`), or drive the real SQL, locks and workers.
+- **Choice:** the second as well, because the mistakes that remain are between the parts: a crash after the charge, two workers at once, a webhook overtaking an answer.
+- The fake gateway separates what it did from what it says. The test compares what each customer really paid with what our database says.
+- **The first version was too weak.** We planted four bugs (failover after a timeout, the sweeper treating a lost call as failed, a lost refund answer booked as failed, reversals retried with a new id). Two of them survived 100 histories, because every webhook arrived before the workers ran and corrected the mistake. After changing the order, all four are caught within 9 histories.
+- **Result:** 1,000 random histories, no violation (seed 7906051369768140293, commit 0b83381). Every `make test` runs 100, the nightly build 1,000.
+- **Tradeoff:** parallel steps make a failing seed not perfectly repeatable, and the test takes about 45 seconds.
+
+### D-063: Kill tests must prove that they hit something
+- `scripts/chaos-kill.py` uses `docker kill` and fails if no payment was mid-attempt at that moment. The first version passed every correctness check while its kill had hit nothing.
+- The API kill runs with webhooks off. A webhook arrives before a slow gateway's answer and would settle the payment, so the status check would not be tested.
+- Consumers may see an event twice after a crash, always with the same `event_id`. Exactly-once delivery is not possible between a database and a queue; at-least-once plus an id is.

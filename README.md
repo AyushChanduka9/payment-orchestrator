@@ -4,7 +4,7 @@ A merchant sends one payment request; the engine routes it to the gateway most l
 
 Full specification: [docs/SPEC.md](docs/SPEC.md). Design decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Plain-language explainers: [docs/learn/](docs/learn/).
 
-**Status:** Phase 7 (observability and dashboard) of 10 complete. Next: the full invariant checker and chaos tests.
+**Status:** Phase 8 (hardening) of 10 complete. Next: benchmarks.
 
 ## Prerequisites
 
@@ -20,6 +20,8 @@ make up        # build and start Postgres, Redis, migrations, api, worker, simul
 make test      # Java: format check + unit + Testcontainers tests; TypeScript: lint, type-check, tests
 make up-observability  # the same plus the dashboard, Prometheus, Tempo and Grafana
 make down      # stop everything and delete the data volume
+make invariants  # check every correctness rule on the running stack, also against what the gateways really did
+make chaos     # kill processes, lose answers, restart Redis: seven tests on a throwaway stack
 make fmt       # auto-format Java and TypeScript
 make sim-hash  # run a simulator scenario headless; run twice to see identical hashes (see simulator/README.md)
 make logs      # follow all logs

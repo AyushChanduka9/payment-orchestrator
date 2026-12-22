@@ -1,0 +1,114 @@
+commit 0b83381 plus the scripts committed with this file; 2026-12-22; bash scripts/chaos-all.sh
+
+######## 3, 4, 5, 7: ghost success, late success, webhooks, same key twice
+== 1. baseline: alpha healthy
+  PASS captured
+  PASS attempts
+== 2. alpha hard-down (soft failures): fail over to beta
+  PASS captured
+  PASS attempts
+  PASS exactly one real charge
+== 3. ghost success on alpha, webhook OFF: only the resolver can find out
+  PASS 202 resolving after read timeout
+  PASS resolver captured it
+  PASS no failover
+  PASS exactly one real charge
+== 4. lost request on alpha (never charged): resolver sees 404, then fails over
+  PASS 202 resolving
+  PASS captured after confirmed not-charged
+  PASS attempts
+  PASS exactly one real charge
+== 5. same Idempotency-Key retried: one payment, same answer
+  PASS same payment
+== 6. webhook chaos: every webhook duplicated, plus reordering; 10 ghost payments at once
+  PASS all 10 captured
+  PASS one captured event each (no double apply)
+  PASS one attempt each
+  PASS no reversal scheduled
+   (simulator planned vs delivered webhooks)
+{'planned': 10, 'dropped': 0, 'duplicated': 10, 'deliveries': 20, 'failedDeliveries': 0}
+== 7. a REAL double charge: alpha refuses, beta captures, then alpha charges after all
+  PASS failed over to beta
+  PASS the customer really was charged twice
+  PASS double charge detected and reversed
+  PASS the first capture stands
+  PASS attempts
+  PASS simulator really voided it
+  PASS events
+  PASS booked as owed to the customer, then returned
+  PASS the books are correct
+== 8. ground truth: charges the simulator really made
+{"seed":7,"records":3,"byGateway":{"alpha":{"charges":2,"trueState":{"succeeded":2},"decision":{"succeeded":2},"responseKind":{"succeeded":2},"byMethod":{"card":{"attempts":2,"succeeded":2,"successRate":1},"upi":{"attempts":0,"succeeded":0,"successRate":null},"netbanking":{"attempts":0,"succeeded":0,"successRate":null}},"overall":{"attempts":2,"succeeded":2,"successRate":1},"rejected":{"rateLimited":1,"configError":0,"keyReused":0},"refunds":0,"voids":1,"webhooks":{"planned":3,"dropped":0,"duplicated":0,"deliveries":3,"failedDeliveries":0}},"beta":{"charges":1,"trueState":{"succeeded":1},"deci
+failures: 0
+
+######## invariants
+  ok   db/checks/invariants.sql
+  ok   db/checks/ledger.sql
+  ok   every charge at a gateway belongs to one of our attempts
+  ok   every charge at a gateway is known to us
+  ok   every charge we believe in really happened
+  ok   no customer is left paying twice
+  ok   every customer paid exactly what we say
+  2 payments {'captured': 2}, 3 real charges, 1 charged twice and corrected
+invariant violations: 0
+
+######## 6: Redis restart
+redis stopped
+redis started
+  PASS every request was answered
+  PASS every payment settled
+  PASS some decisions fell back to static priority
+  PASS fallback always chose the first untried gateway
+  PASS live stats are used again
+  PASS no payment charged twice
+  PASS real charges match captured payments
+decisions without stats: 63 of 180
+failures: 0
+
+######## invariants
+  ok   db/checks/invariants.sql
+  ok   db/checks/ledger.sql
+  ok   every charge at a gateway belongs to one of our attempts
+  ok   every charge at a gateway is known to us
+  ok   every charge we believe in really happened
+  ok   no customer is left paying twice
+  ok   every customer paid exactly what we say
+  180 payments {'captured': 178, 'failed': 2}, 178 real charges, 0 charged twice and corrected
+invariant violations: 0
+
+######## 1, 2: kill the API and the worker
+== 1. kill the API mid-attempt
+  PASS the kill hit payments mid-attempt (60)
+  PASS every client got an answer in the end
+  PASS clients had to retry (60)
+  PASS one payment per key
+  PASS every payment captured
+  PASS one attempt each: nothing was sent to a second gateway (60)
+  ok   db/checks/invariants.sql
+  ok   db/checks/ledger.sql
+  ok   every charge at a gateway belongs to one of our attempts
+  ok   every charge at a gateway is known to us
+  ok   every charge we believe in really happened
+  ok   no customer is left paying twice
+  ok   every customer paid exactly what we say
+  60 payments {'captured': 60}, 60 real charges, 0 charged twice and corrected
+invariant violations: 0
+== 2. kill the worker while it publishes events
+  worker killed 3 times during 6256 payments
+  PASS one payment per key
+  PASS every payment captured
+  PASS no event is left unpublished
+  PASS every event reached the stream (12512 events)
+  ok   db/checks/invariants.sql
+  ok   db/checks/ledger.sql
+  ok   every charge at a gateway belongs to one of our attempts
+  ok   every charge at a gateway is known to us
+  ok   every charge we believe in really happened
+  ok   no customer is left paying twice
+  ok   every customer paid exactly what we say
+  6256 payments {'captured': 6256}, 6256 real charges, 0 charged twice and corrected
+invariant violations: 0
+  events delivered twice, each with the same event_id: 83
+failures: 0
+
+chaos: ALL PASSED

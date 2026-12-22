@@ -378,6 +378,7 @@ Every payment must be traceable end to end, from the merchant request through ro
 | `failovers_total` | from, to, reason (`soft_failure`, `confirmed_not_charged`) | How often failover saves a payment |
 | `unknown_resolution_seconds` (histogram) | gateway, resolved by (`poll`, `webhook`), outcome | How long unknown outcomes take |
 | `double_charges_detected_total`, `late_successes_detected_total` | gateway | Should stay near zero |
+| `invariant_violations` (gauge, worker) | none | Must be 0; not-a-number if the check could not run |
 | `payment_fees_minor_total`, `payment_captures_total` | strategy, gateway, currency | Cost per success: the first divided by the second |
 
 Money and state metrics are counted after the database commit (D-055). Labels come from small fixed sets, never payment ids.
@@ -420,6 +421,8 @@ The project’s credibility rests on this section: tests that prove correctness 
 ### Invariant checker
 
 A job compares the engine’s database with the simulator’s ground truth after every test run and benchmark. It asserts every invariant in the failure semantics section, and any violation fails the run.
+
+Two parts (D-060): SQL checks in `db/checks/` run by the worker every minute, by the integration tests after each test and by `GET /internal/invariants`; and `make invariants`, which also compares every charge with the simulator's ground truth. `make chaos` runs all seven chaos tests on a throwaway stack.
 
 ### Benchmarks
 
