@@ -240,9 +240,18 @@ When a gateway call times out or returns a 5xx, the attempt moves to `unknown`. 
 
 Only a confirmed `failed` or `not_found` result allows failover. If the deadline passes still unknown, the payment goes to `needs_review` and is never failed over automatically.
 
+Details settled in Phase 4 (D-031):
+
+- The resolver is a worker poll over attempts in `unknown` whose `next_check_at` is due, claimed with `FOR UPDATE SKIP LOCKED` and a lease, so several workers never check the same attempt twice and a crashed worker's check is retried after the lease.
+- A `not_found` answer counts as "never charged" only if the response body says so explicitly, and only once the attempt is at least a few seconds old (a charge still in flight may not be visible yet). A bare 404, a 5xx from the status API, and `pending` are all "still unknown".
+- A conclusive answer always wins, even after the deadline. A hard decline found this way ends the payment (`resolving -> failed`) with no failover.
+- A payment in `needs_review` is re-checked every few minutes; proof of a charge moves it to `captured`, but it is never failed over from there.
+
 ### Late success after failover
 
 A gateway can report success after the engine has already failed over and captured on another gateway. The engine must detect this as a double charge, keep the first capture, refund the second (or void it if not yet settled), write both ledger movements, raise a `double_charge_detected` event and alert. This path must have a dedicated test.
+
+Settled in Phase 4 (D-032): the first capture stands, because the merchant was already told. The late charge becomes a row in `reversals` (unique per attempt, so it is scheduled once however many reports arrive), written in the same transaction as the attempt update and a `payment.double_charge_detected` or `payment.late_success_detected` outbox event. A worker then voids it, or refunds it if the void window has closed, using the reversal's own id as the gateway idempotency key. A reversal that is refused, or still failing after 8 tries, goes to `needs_review` and raises an ERROR log and a `payment.reversal_failed` event, because the customer's money is still taken. A payment in `needs_review` whose attempt is later confirmed charged moves to `captured` (`needs_review --CONFIRMED_CHARGED--> captured`). Ledger entries for reversals arrive with the ledger in Phase 6.
 
 ### Retry and failover policy
 
@@ -253,7 +262,7 @@ A gateway can report success after the engine has already failed over and captur
 | Unknown | timeout, connection reset, 5xx | Resolve first; fail over only if confirmed not charged |
 | Config error | unsupported method, bad credentials | Mark gateway ineligible, alert, fail over |
 
-Limits: at most 3 attempts per payment, and a total time budget per payment.
+Limits: at most 3 attempts per payment, and a total time budget per payment. The budget bounds when a new attempt may START (D-036); each gateway call keeps its own fixed timeout. A payment that stops moving (its process died, or the budget ran out) is continued by the worker's sweeper (D-037).
 
 ### Circuit breakers
 

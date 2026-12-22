@@ -148,3 +148,41 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 - The dev seed is a repeatable Flyway migration in `db/seed/`, mounted by compose and tests only.
 - New dependencies, as listed in the spec's stack: jqwik 1.10.2 and WireMock 3.13.3 (test only). Nothing else.
 
+## Phase 4: Failure semantics, multiple gateways
+
+### D-031: The status resolver, and when a 404 may be believed
+- **Problem:** after a timeout the engine must learn the truth before failing over, and the status API is itself unreliable.
+- **Choice:** a worker job polls `payment_attempts` where `state = 'unknown' AND next_check_at <= now()` with `FOR UPDATE SKIP LOCKED`. It first pushes `next_check_at` out by a lease (30 s) in a short transaction, then calls the gateway with no transaction open (D-012). The pure `StatusResolver` judges the answer; an inconclusive one reschedules with exponential backoff and full jitter.
+- **The 404 rule:** `not_found` means "never charged" only if the body says `status: not_found` AND the attempt is at least 5 s old. A bare 404, a 503 and `pending` mean "keep waiting". Believing a 404 too early is the one way to cause a real double charge, so this is the strictest rule in the system.
+- **Deadline:** past `resolve_deadline` (60 s) with no conclusive answer, the payment goes to `needs_review` and is never failed over. A conclusive answer still wins after the deadline. Parked payments are re-checked every 5 min, and only proof of a charge moves them (to `captured`).
+- **Tested by:** `StatusResolverPropertyTest` (jqwik: failover only on explicit evidence), `StatusResolverJobIT` (including 4 concurrent jobs checking 12 attempts exactly once each, and a 40x repeated backoff test).
+
+### D-032: Late success keeps the first capture and reverses the late charge
+- The merchant was already told "captured" (or "failed"); changing that is worse than the cost of one reversal. So the first outcome stands and the late charge is undone.
+- `OutcomeDecider` returns `LateSuccess` when an attempt that was `failed` or `declined` reports `succeeded`. `double_charge` if the payment was captured by another attempt, else `late_success`. One transaction updates the attempt, inserts the `reversals` row (unique per attempt) and writes the outbox event, so ten concurrent reports of the same late success schedule exactly one reversal (tested 10 times).
+- **Spec addition:** `needs_review --CONFIRMED_CHARGED--> captured`. Without it a payment that really was charged could sit in `needs_review` forever. `needs_review` is not a final state (`isFinal()` is `failed` and `refunded` only), and a failure verdict never moves it.
+- **Reversal execution:** void first (cheap), refund if the gateway says the void window closed. The reversal id is the gateway idempotency key at every try, so a timeout followed by a retry cannot reverse twice. A refusal goes to `needs_review` at once; timeouts retry with backoff, then `needs_review` after 8 tries. Claiming a reversal increments `tries` and leases it, so two workers never execute the same one.
+
+### D-033: A `libs/engine` module (not in the approved plan)
+- The worker's resolver, sweeper and reversal executor must change payment state through the same gate and driver as the API. Copying them would let two implementations of the state rules drift. So `OutcomeApplier`, `PaymentRepository`, `PaymentDriver`, `GatewayClients` and the Redis breaker store moved out of `payments-api` into `libs/engine`, which both services use. Shared test support (scripted gateways, a migrated Postgres) lives in its `testFixtures`.
+
+### D-034: Ledger entries for reversals wait for Phase 6
+- Phase 4 records a double charge and its reversal in `reversals` plus the outbox. Phase 6 builds ledger entries from those rows. Building a ledger now would mean designing it twice.
+
+### D-035: Circuit breaker: hand-written, Redis-backed, fails open
+- Resilience4j is per-process and per-JVM-instance; the spec wants every instance to see the same breaker. The breaker logic is pure (`CircuitBreaker` over a `BreakerStore`) and tested with a fake clock; `RedisBreakerStore` keeps state in a string and events in a sorted set per `gateway:method`, with a TTL.
+- **Fails open:** the breaker only chooses between gateways, it must never decide whether a payment can be taken. Any Redis error means "closed, no data". After a failure the store skips Redis for 5 s so an outage does not add the client timeout to every payment (tested with a mock).
+- Writes are last-writer-wins: a lost update shifts a transition by a few requests, which is acceptable for load shedding. A config error trips the breaker immediately.
+
+### D-036: The request budget bounds new attempts, not each call (deviation)
+- The plan said each call's timeout would be `min(configured, remaining budget)`. I kept each call's fixed 3 s read timeout and let the budget (10 s) decide only whether a NEW attempt may start. Shrinking a call's timeout makes a healthy-but-slow gateway look like a timeout, which creates unknown outcomes we would then have to resolve. Worst case is a few seconds past the budget; the payment is still safe, and the sweeper continues it.
+
+### D-037: The sweeper
+- A payment left in `created` or `routing` (process died, or budget ran out) is driven on by the worker. One left in `attempt_pending` had a gateway call in flight when its process died, so it is parked as `unknown` for the resolver and never re-sent. A sweeper claims a payment by touching `updated_at`, so a second sweeper skips it.
+- **Still untested:** a crash exactly between the idempotency claim and the first routing step (see D-026). The sweeper covers it by design; there is no test that kills a thread at that instant.
+
+### D-038: Scheduling times use the database clock
+- All `next_check_at`, `next_try_at` and `resolve_deadline` values are written and compared with Postgres `now()`, not the JVM clock, so the API, the workers and the queries agree on "now". While fixing a flaky test I first suspected clock skew; the real cause was a wrong test assertion (full jitter can pick a near-zero delay). The clock change stayed because it removes a class of bug, not because it fixed that test.
+
+### D-039: The runtime image has no `jdk.random` module
+- `RandomGenerator.getDefault()` threw at startup inside the `eclipse-temurin:21-jre` image. Every integration test passed because tests run on a full JDK; only the compose run caught it. The wiring now uses `java.util.Random` (thread-safe, always present). Tests still use `RandomGenerator.of(...)`, which is fine on a full JDK. Lesson: the compose end-to-end run is part of the exit check, not optional.
