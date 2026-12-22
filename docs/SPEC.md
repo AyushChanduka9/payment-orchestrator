@@ -44,7 +44,7 @@ The core services, the payments API and the worker, are Java 21 with Spring Boot
 | Outbound HTTP | Spring RestClient on virtual threads | Explicit connect and read timeouts on every gateway call |
 | Database | PostgreSQL 16 | Source of truth; row locks, conditional updates, transactions |
 | Fast state | Redis 7 (Lettuce client) | Sliding-window routing stats, breaker state, short locks |
-| Queue | Redis Streams locally, Amazon SQS in the cloud (Spring Cloud AWS), behind one interface | Outbox delivery, status resolution, merchant webhooks |
+| Queue | Redis Streams locally, Amazon SQS in the cloud (AWS SDK, D-067), behind one interface | Outbox delivery to the merchant-webhook consumer; status resolution and webhook retries are Postgres rows with a due time |
 | Simulator | TypeScript with Fastify | Separate service in another language, which keeps the gateway adapter contract honest |
 | Dashboard | Next.js (TypeScript) | Gateway health, payment explorer, scenario control |
 | Observability | Micrometer with Prometheus, OpenTelemetry Java agent, Grafana, JSON logs (Logback) | Traces across services, metrics, searchable logs |
@@ -105,7 +105,7 @@ Worker ──status checks, settlement files──▶ Gateway simulator
 Worker jobs:
   - Outbox publisher   : outbox table → queue, at least once
   - Status resolver    : polls attempts in `unknown`, backoff with jitter
-  - Merchant webhooks  : signed, retried, dead-letter queue
+  - Merchant webhooks  : signed, retried, `dead` after 15 tries (D-068)
   - Reconciliation     : daily settlement CSV vs attempts
 
 All services ──metrics, traces, logs──▶ Observability (OpenTelemetry, Prometheus, Grafana, Next.js dashboard)
@@ -287,6 +287,10 @@ Verify the HMAC signature over the raw bytes **before** touching the database, i
 
 Outbox event types written with the state change: `payment.created`, `payment.captured`, `payment.failed`, `payment.resolving`, `payment.needs_review`, `payment.refunded`, and `refund.created`, `refund.succeeded`, `refund.failed`, `refund.needs_review`. Delivery is at least once and consumers dedupe on the event id.
 
+**Webhooks to merchants** (D-068). A merchant with a `webhook_url` is sent every event of its payments as `{"id", "type", "data"}`, with `X-Payorch-Event-Id` and `X-Payorch-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">` made with its own secret. Any 2xx answer counts as received. Otherwise it is tried again with growing pauses, 15 times, and then marked `dead` with an alarm. An event can arrive twice and out of order.
+
+**When too much comes in** (D-064). While more than 100 requests wait for a database connection, new payments and refunds are refused at once with `503 overloaded` and `Retry-After: 1`. Nothing has been stored or charged at that point, so repeating the request with the same key is safe.
+
 ### Invariants (always true, checked continuously)
 
 - A payment has at most one net capture after reversals.
@@ -440,15 +444,15 @@ The system deploys to AWS with Terraform, is built and released by GitHub Action
 
 | Resource | Service | Notes |
 | --- | --- | --- |
-| Network | VPC across 2 availability zones | Public subnets for the load balancer, private subnets for services and data |
+| Network | VPC across 2 availability zones | Public subnets for the load balancer and, to save a NAT gateway, the services (only the load balancer accepts anything from the internet, D-071); subnets without internet for data |
 | Services | ECS on Fargate | api, worker, simulator, dashboard; api and worker scale on CPU and queue depth |
 | Entry | Application Load Balancer | HTTPS; routes the API and dashboard |
-| Database | RDS PostgreSQL | Single-AZ to save cost; note in `DECISIONS.md` that production would use Multi-AZ |
-| Fast state | ElastiCache for Redis | Or Redis on Fargate if cost matters more; record the choice |
-| Queues | Amazon SQS, each with a dead-letter queue | Outbox events, status resolution, merchant webhooks |
+| Database | RDS PostgreSQL | Single-AZ to save cost; `keep_data = true` switches to Multi-AZ, backups and deletion protection |
+| Fast state | ElastiCache for Redis | One small node; losing it costs only routing knowledge (D-045) |
+| Queue | Amazon SQS with a dead-letter queue | Outbox events (D-067) |
 | Secrets | AWS Secrets Manager | Database credentials, API keys, webhook signing secrets |
 | Images | Amazon ECR | One repository per service |
-| Monitoring | CloudWatch logs and alarms, plus Prometheus and Grafana | Alarms on error rate, queue age, double-charge detections |
+| Monitoring | CloudWatch logs and alarms, plus Prometheus for the dashboard | Alarms on error rate, latency, queue age, dead letters, double charges, invariant violations and on the checker falling silent (D-073). Grafana and Tempo stay local |
 
 ### CI/CD (GitHub Actions)
 
@@ -460,7 +464,7 @@ The system deploys to AWS with Terraform, is built and released by GitHub Action
 ### Cost control
 
 - An AWS Budgets alarm at a low monthly limit.
-- `make down` destroys the stack; `make up-cloud` recreates it.
+- `make down-cloud` destroys the stack; `make up-cloud` recreates it.
 - Run cloud load tests in short sessions, then destroy.
 - Local `docker compose` mirrors the cloud setup, so most work never touches AWS.
 
@@ -487,7 +491,7 @@ Build in ten phases, in order. Each phase ends with working, tested code and a s
 9. **Benchmarks.** Strategy replay comparison, k6 load tests, recovery timing; write `docs/RESULTS.md`.
    - Exit: every number is reproducible from a documented command.
 10. **Cloud and docs.** Terraform stack, CD pipeline, cost controls; final README, `ARCHITECTURE.md`, `DECISIONS.md`, a 2-minute demo script.
-    - Exit: deploy from scratch, run a scenario in the cloud, tear down with `make down`.
+    - Exit: deploy from scratch, run a scenario in the cloud, tear down with `make down-cloud`.
 
 ## Acceptance criteria and metrics to report
 
@@ -495,14 +499,14 @@ The project is done when every box below is ticked and the headline numbers are 
 
 ### Acceptance criteria
 
-- [ ] Zero invariant violations across all scenarios and chaos tests.
-- [ ] No double charge survives: every injected late success is detected and reversed.
-- [ ] No failover ever happens on an unconfirmed attempt.
-- [ ] Adaptive routing beats static routing on success rate in the degradation scenario.
-- [ ] Routing adds under 5 ms at p99.
-- [ ] Every payment’s routing decision can be explained through the API and the dashboard.
-- [ ] The full stack deploys to AWS from scratch with Terraform and tears down with one command.
-- [ ] Every benchmark number is reproducible from a documented command and seed.
+- [x] Zero invariant violations across all scenarios and chaos tests.
+- [x] No double charge survives: every injected late success is detected and reversed. (Shown by `scripts/e2e-phase4.sh` and the tests; the benchmark scenarios never needed a reversal.)
+- [x] No failover ever happens on an unconfirmed attempt.
+- [x] Adaptive routing beats static routing on success rate in the degradation scenario.
+- [ ] Routing adds under 5 ms at p99. (Met at 40 payments/s only.)
+- [x] Every payment’s routing decision can be explained through the API and the dashboard.
+- [ ] The full stack deploys to AWS from scratch with Terraform and tears down with one command. (Written and rehearsed locally; never deployed.)
+- [x] Every benchmark number is reproducible from a documented command and seed.
 
 ### Headline numbers to measure
 
@@ -515,11 +519,11 @@ The project is done when every box below is ticked and the headline numbers are 
 | Time to shift traffic after degradation | From scenario event to traffic share dropping, from metrics |
 | Double charges caught | Ghost-storm scenario: injected versus detected and reversed |
 
-### Resume bullets (fill in the measured numbers)
+### Resume bullets (measured; see RESULTS.md)
 
-- Built a Java 21 / Spring Boot payment orchestration engine routing across 3 gateways with Thompson-sampling success-rate routing; raised success rate from X% to Y% during a simulated gateway degradation.
-- Designed timeout-safe failover with two-level idempotency and status resolution, achieving zero double charges across Z chaos-tested payments, with automatic reversal of late successes.
-- Sustained N payments/s at P ms p99 on AWS ECS (Terraform, GitHub Actions CI/CD), with OpenTelemetry tracing and a live routing dashboard.
+- Built a Java 21 / Spring Boot payment orchestration engine routing across 3 gateways with Thompson-sampling success-rate routing; raised success rate from 65% to 95% during a simulated gateway degradation.
+- Designed timeout-safe failover with two-level idempotency and status resolution, with zero double charges across 280,000+ simulated payments and automatic reversal of late successes.
+- Sustained 100 payments/s at 210 ms p99 (excluding gateway time) on a single laptop, with OpenTelemetry tracing and a live routing dashboard; wrote Terraform for AWS ECS and a GitHub Actions pipeline. (Say "deployed on AWS" only after it has been.)
 
 ## Instructions for Claude Code
 

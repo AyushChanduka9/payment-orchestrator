@@ -346,3 +346,78 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 - `scripts/chaos-kill.py` uses `docker kill` and fails if no payment was mid-attempt at that moment. The first version passed every correctness check while its kill had hit nothing.
 - The API kill runs with webhooks off. A webhook arrives before a slow gateway's answer and would settle the payment, so the status check would not be tested.
 - Consumers may see an event twice after a crash, always with the same `event_id`. Exactly-once delivery is not possible between a database and a queue; at-least-once plus an id is.
+
+## Phase 9: Benchmarks
+
+### D-064: Too much at once: refuse early
+- When requests arrive faster than the database can take them, they queue for a connection. Every request then waits for all before it, and in the end most time out, after the work for them was done.
+- **Choice:** while more than 100 requests wait, new payments and refunds get `503` and `Retry-After: 1` at once, before anything is stored. A refusal is a clear answer: nothing happened, the same key can be used again. A timeout is not.
+- Webhooks, reads and the worker are never refused. They finish payments that exist already.
+- **Tradeoff:** 100 is a guess that fits this machine. It should follow the number of connections and the time a request holds one.
+
+### D-065: Why the engine is slower than expected, and what we did not change
+- The first measurement was a surprise: half a second of our own time at 200 payments/s. We looked for the reason before publishing any number.
+- **What it is not** (each was tried): a pool of 10, 20 or 30 connections, the tracing agent, the number of threads that run virtual threads. None moved the limit much.
+- **What it is:** each payment makes about 15 small transactions. Each one waits for the disk, and each takes CPU in both the API and Postgres. The gateways, the load generator and both services share one laptop CPU, which is full at the limit.
+- **A cold JVM is a different program.** CPU per payment fell by almost half in the first two to three minutes. All runs now warm up first; early trial numbers were thrown away.
+- **Not changed on purpose:** `synchronous_commit = off` would remove most of the waiting. It also means that a power cut can lose a payment we have already confirmed. Never for money.
+- **What I would do next:** fewer transactions per payment (claim and route together, cache the API-key lookup), then more copies of the API on separate machines. The database would be the next limit.
+- The pool grew from 10 to 20: a little less waiting at the peak, no harm.
+
+### D-066: How the benchmarks are made honest
+- **Our own time, not the gateway's.** In load tests every gateway answers in exactly 50 ms, and we report the rest.
+- **k6 sends at a fixed rate**, whether or not answers come back. A client that waits for each answer slows down with the server and hides the problem ("coordinated omission").
+- **The same luck for every strategy.** The simulator decides each charge from the seed, the gateway and the order's reference. All three strategies meet the same customers.
+- **Side by side.** The three strategies run at the same time on three stacks, so a slow minute of the laptop hits all of them. Postgres keeps its data in memory there, because three databases on one disk would measure the disk. The load tests use the real disk.
+- **Every run ends with the invariant checks**, and a result file names its commit, seed, hardware and command. `bench/report.py` makes the tables from those files; none is typed by hand.
+- **A run we threw away.** The first comparison shared the laptop with builds and tests, and the engine refused some payments. We stopped it and repeated everything. The same scenario and seed then differed by up to 0.2 points, which shows how small a difference means nothing.
+- **Limits:** one laptop, client and server on the same machine, an invented model of banks. The comparison between strategies is meaningful; the absolute success rates are not those of any real bank.
+
+## Phase 10: Cloud
+
+### D-067: SQS through the AWS SDK, behind our own interface
+- The spec named Spring Cloud AWS. **Changed:** the plain AWS SDK. We need three calls (send, receive, delete); the framework would add automatic configuration and its own listener threads, and hide the acknowledgement, which is the part that matters.
+- `Queue` now has `receive` and `ack`. One contract test runs against both implementations (Redis, and ElasticMQ, a server that speaks SQS's protocol): an acknowledged message never returns, an unacknowledged one does, and one that nobody can handle is set aside after 5 deliveries.
+- **A dependency that repeats requests.** The SDK brought in Apache's HTTP client. Spring uses that one as soon as it sees it, and it sends a request again by itself after a 503 with `Retry-After`. Our load-shedding test noticed: a refusal suddenly took exactly one second. The gateway client was not affected, because it names the JDK's client, but a library that quietly repeats a charge is the worst thing that could happen here. The library is excluded, and a test now checks that a charge is sent exactly once, whatever the gateway answers.
+- **One queue, not three.** The spec listed queues for status resolution and merchant webhooks too. Both are "do this at a certain time, and again if it fails", with state we want to see and query. Rows in Postgres with a due time and a lease do that already.
+
+### D-068: Webhooks to merchants
+- **Store, then acknowledge, then send.** The consumer only writes a row, with the event id as primary key, so an event delivered twice becomes one webhook. A merchant that is down for an hour holds up nobody.
+- **The signature covers the time.** `t=<seconds>,v1=<HMAC of "seconds.body">`. Without the time, a recorded message could be replayed months later with a valid signature.
+- 15 tries with growing pauses, then `dead` and an alarm. A merchant may still get an event twice (we died after it answered), always with the same id and body.
+- **No redirects, https only** (http only with a local switch). A redirect could point our worker at an address inside our own network. **Known gap:** a merchant's own https URL could do that as well. The operator sets these URLs today; before merchants may set them, private addresses must be blocked.
+- Order is not guaranteed. The merchant should read the payment's current state, as our own consumers do.
+
+### D-069: The services cannot change the ledger, even if they try
+- They connect as `payorch_app`, which may add ledger rows but not update or delete them, and owns no table. So neither a bug nor an injected query can switch off the triggers that guard the books. Until now the only guard was triggers, which the tables' owner can disable.
+- Compose uses the same user, so every local run, benchmark and chaos test would show a missing permission.
+- New tables are invisible to the services until their own migration grants access. Forgetting it fails at once and loudly, which is the better failure.
+
+### D-070: Published keys work locally and are refused elsewhere
+- `make up` needs no setup because the development keys are in the repository. The danger is deploying with one of them. In the cloud `PAYORCH_REQUIRE_REAL_SECRETS` is on, and a service with a short or default key does not start.
+- Terraform makes up every key and writes it to Secrets Manager through "write-only" arguments, so the values are neither in its state nor in a plan. One exception: the private key of the self-signed certificate, which has no such argument. It is only used without an own domain.
+
+### D-071: Network: tasks in public subnets, no NAT gateway
+- **Changed from the spec**, which puts the services in private subnets. They need a way out (images, logs, secrets, SQS), and a NAT gateway for that costs more than all tasks together, idle or not.
+- The tasks have public addresses, but no security group accepts anything from the internet except the load balancer's. The data stores stay in subnets without any way out.
+- **Tradeoff:** one wrong security group rule would expose a task, where a private subnet would still protect it. For real money I would pay for the NAT gateway or VPC endpoints.
+
+### D-072: Migrations run in a container before each service starts
+- **Options:** a separate step in the pipeline, inside the application, or a container in the same task that must succeed first.
+- **Choice:** the last. It cannot be forgotten, works the same for the first deploy and every later one, and only this container gets the owner's password. Flyway takes a lock, so several tasks may start at once.
+- **Tradeoff:** old and new versions run side by side for a minute, so a migration must not break the version before it.
+
+### D-073: Alarms from log lines
+- The services write an unmistakable line when something is wrong with money. CloudWatch counts those lines. That needs no metrics pipeline in the cloud, and the alarm and the explanation are the same text.
+- **Silence is an alarm too.** The invariant checker logs its result every minute, zero included. If that line stops, nobody is checking.
+- The alarm topic is not encrypted: CloudWatch may not use the free AWS-managed key, and every alarm would be dropped without an error.
+
+### D-074: Three roles for GitHub, no stored AWS key
+- GitHub proves with a signed token which repository and which job is asking. A pull request may only look; a merge to main may only push images; only a job that a person approved may change anything.
+- The plan role cannot read secret values, so pull requests plan with `-refresh=false`: they show what the code would change, not what somebody changed by hand.
+- **Tradeoff:** the deploy role is powerful, because it creates everything. Its only protection is the approval, so the reviewer on the `production` environment is not optional.
+
+### D-075: The dashboard has a password when it is not local
+- HTTP Basic over HTTPS, one shared password, plus an address allow-list in front. Enough for a demo with one operator. A team would need accounts and a record of who changed what.
+- A browser adds that password to requests from other websites as well, so the check that changes come from our own page stays.
+- Without an own domain the certificate is self-signed. The browser warns, but the password never travels unencrypted.

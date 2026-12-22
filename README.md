@@ -2,9 +2,17 @@
 
 A merchant sends one payment request; the engine routes it to the gateway most likely to succeed, fails over only after an attempt is confirmed not charged, detects and reverses double charges, and explains every routing decision. All gateways are simulated; no real money or card data.
 
-Full specification: [docs/SPEC.md](docs/SPEC.md). Design decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Plain-language explainers: [docs/learn/](docs/learn/).
+**Measured on one laptop** ([all results](docs/RESULTS.md), including the goals it missed):
 
-**Status:** Phase 8 (hardening) of 10 complete. Next: benchmarks.
+- While one gateway is failing, live routing keeps payment success at about **95%**, against **65%** with a fixed order.
+- **283,782 simulated payments** through ten failure and normal scenario runs, checked against what the gateways really did: **no double charge, no wrong amount**.
+- **100 payments a second** for five minutes, p99 210 ms without the gateway's own time. The goal was 100 ms.
+
+**Read more:** [architecture](docs/ARCHITECTURE.md) · [results](docs/RESULTS.md) · [design decisions](docs/DECISIONS.md) · [specification](docs/SPEC.md) · [demo script](docs/DEMO.md) · [AWS](docs/DEPLOY.md) · [plain-language explainers](docs/learn/)
+
+**Built with:** Java 21, Spring Boot 3, PostgreSQL, Redis, TypeScript, Next.js, Terraform, AWS (ECS Fargate, RDS, SQS), Prometheus, OpenTelemetry, Testcontainers, k6.
+
+**Status:** all ten phases are built. The AWS stack passes every check that is possible without an account; it has not been deployed yet.
 
 ## Prerequisites
 
@@ -21,6 +29,9 @@ make test      # Java: format check + unit + Testcontainers tests; TypeScript: l
 make up-observability  # the same plus the dashboard, Prometheus, Tempo and Grafana
 make down      # stop everything and delete the data volume
 make invariants  # check every correctness rule on the running stack, also against what the gateways really did
+make bench     # every number in docs/RESULTS.md, about 3 hours
+make infra-check  # check the Terraform code; needs no AWS account
+make up-cloud / make down-cloud  # create / destroy the AWS stack; costs money, see docs/DEPLOY.md
 make chaos     # kill processes, lose answers, restart Redis: seven tests on a throwaway stack
 make fmt       # auto-format Java and TypeScript
 make sim-hash  # run a simulator scenario headless; run twice to see identical hashes (see simulator/README.md)
