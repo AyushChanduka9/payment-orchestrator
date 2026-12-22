@@ -88,16 +88,25 @@ expect "one attempt each" "$(psql "select count(*) from payment_attempts a join 
 expect "no reversal scheduled" "$(psql "select count(*) from reversals r join payments p on p.id=r.payment_id where p.customer_ref like 'e2e-$tag-%'")" 0
 echo "   (simulator planned vs delivered webhooks)"; curl -s "$SIM/sim/ground-truth/summary" | python -c "import sys,json; print(json.load(sys.stdin)['byGateway']['alpha']['webhooks'])"
 
-echo "== 7. reversal: worker voids a REAL late charge on the simulator"
-sim_reset; id=$(pay "e2e-rev-$$" | cut -d' ' -f2)
-att=$(psql "select id from payment_attempts where payment_id='$id'")
-# simulate "a late success was detected" the way the applier records it: a pending reversal row
-psql "insert into reversals (id,payment_id,attempt_id,gateway,reason,amount_minor,next_try_at,created_at,updated_at) values (gen_random_uuid(),'$id','$att','alpha','late_success',10000,now(),now(),now())" >/dev/null
-for _ in $(seq 1 20); do [ "$(psql "select state from reversals where attempt_id='$att'")" = done ] && break; sleep 1; done
-expect "reversal done" "$(psql "select state from reversals where attempt_id='$att'")" done
-expect "attempt reversed" "$(psql "select state from payment_attempts where id='$att'")" reversed
+echo "== 7. a REAL double charge: alpha refuses, beta captures, then alpha charges after all"
+sim_reset; patch alpha '{"successRate":1,"timeoutProb":0,"ghostProb":0,"rateLimit":{"rps":0.001,"burst":1}}'
+pay "e2e-token-$$" >/dev/null # uses up alpha's only token, so the next charge gets a definite 429
+id=$(pay "e2e-double-$$" | cut -d' ' -f2)
+expect "failed over to beta" "$(attempts $id)" "alpha:failed -> beta:succeeded"
+att=$(psql "select id from payment_attempts where payment_id='$id' and gateway='alpha'")
+patch alpha '{"rateLimit":null}'
+# The gateway now processes the charge it had refused, and tells us with its own signed webhook.
+curl -s -X POST "$SIM/gateways/alpha/charges" -H "Idempotency-Key: $att" -H 'content-type: application/json' -o /dev/null \
+  -d "{\"amount_minor\":10000,\"currency\":\"INR\",\"method\":\"card\",\"instrument\":\"411111\",\"reference\":\"e2e-e2e-double-$$\"}"
+expect "the customer really was charged twice" "$(true_charges e2e-e2e-double-$$)" 2
+for _ in $(seq 1 30); do [ "$(psql "select state from reversals where attempt_id='$att'")" = done ] && break; sleep 1; done
+expect "double charge detected and reversed" "$(psql "select reason||' '||state from reversals where attempt_id='$att'")" "double_charge done"
+expect "the first capture stands" "$(psql "select state from payments where id='$id'")" captured
+expect "attempts" "$(attempts $id)" "alpha:reversed -> beta:succeeded"
 expect "simulator really voided it" "$(curl -s "$SIM/sim/ground-truth/summary" | python -c "import sys,json; print(json.load(sys.stdin)['byGateway']['alpha']['voids'])")" 1
-expect "charge_reversed event" "$(psql "select count(*) from outbox_events where aggregate_id='$id' and event_type='payment.charge_reversed'")" 1
+expect "events" "$(psql "select string_agg(event_type, ' ' order by created_at) from outbox_events where aggregate_id='$id' and event_type like 'payment.%charge%'")" "payment.double_charge_detected payment.charge_reversed"
+expect "booked as owed to the customer, then returned" "$(psql "select string_agg(event, ' ' order by event) from ledger_journals where payment_id='$id'")" "capture capture_fee late_charge late_charge_fee late_charge_reversed"
+expect "the books are correct" "$(docker compose exec -T postgres psql -U payorch -d payorch -At < db/checks/ledger.sql)" ""
 
 echo "== 8. ground truth: charges the simulator really made"
 curl -s "$SIM/sim/ground-truth/summary" | head -c 600; echo

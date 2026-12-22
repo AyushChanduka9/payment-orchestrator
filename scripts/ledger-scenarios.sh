@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Phase 6 exit check: runs all six scenarios live, with refunds, and verifies the books after each.
-# Uses three throwaway stacks side by side (projects ledger1..3, own ports and volumes, removed at
-# the end), so it takes about 25 minutes instead of 50. This checks correctness, not speed.
+# Uses one throwaway stack (project "ledger", own ports and volume, removed at the end), so your
+# local stack is untouched. The scenarios run one after another, about 55 minutes in all: several
+# stacks at once compete for one disk and requests start to time out (D-053).
+# Usage: scripts/ledger-scenarios.sh [scenario...]
 set -u
 cd "$(dirname "$0")/.."
 OUT=${OUT:-bench/results/phase6-ledger}
@@ -26,30 +28,25 @@ empty_stack() { # waits until nothing is in flight, then clears the throwaway st
   return 1
 }
 
-lane() { # lane N SCENARIO...
-  local n=$1 rc=0; shift
-  export API_PORT=$((18080 + n)) WORKER_PORT=$((18180 + n)) SIM_PORT=$((14000 + n))
-  export POSTGRES_PORT=$((15432 + n)) REDIS_PORT=$((16379 + n))
-  export API=http://localhost:$API_PORT WORKER=http://localhost:$WORKER_PORT SIM=http://localhost:$SIM_PORT
-  local dc="docker compose -p ledger$n"
-  sleep $(((n - 1) * 80)) # one stack at a time: six cold JVMs at once starve each other
-  $dc up -d --wait >/dev/null 2>&1 || { echo "ledger$n did not start"; $dc down -v >/dev/null 2>&1; return 1; }
-  (cd simulator && corepack pnpm run drive steady --seed 1 --duration 45) > "$OUT/warmup-$n.log" 2>&1
-  for s in "$@"; do
-    empty_stack "$dc" || { echo "ledger$n: warm-up payments never settled"; rc=1; break; }
-    { echo "== $s (seed $SEED)"
-      (cd simulator && corepack pnpm run drive "$s" --seed "$SEED" --out "../$OUT/$s.json") || echo "  FAIL the driver reported errors"
-      python scripts/verify-books.py "ledger$n"
-    } > "$OUT/$s.log" 2>&1
-    grep -q "^  FAIL" "$OUT/$s.log" && rc=1
-    grep -q "^failures: 0" "$OUT/$s.log" || rc=1
-  done
-  $dc down -v >/dev/null 2>&1
-  return $rc
-}
-lane 1 degradation steady & a=$!
-lane 2 flapping cost-tradeoff & b=$!
-lane 3 bank-outage ghost-storm & c=$!
-rc=0; for p in $a $b $c; do wait $p || rc=1; done
-grep -hE "^==|PASS|FAIL|^       |counts:|injected|failures:|\"errors\"|\"refunds\"" "$OUT"/*.log
+export API_PORT=18080 WORKER_PORT=18081 SIM_PORT=14000 POSTGRES_PORT=15432 REDIS_PORT=16379
+export API=http://localhost:$API_PORT WORKER=http://localhost:$WORKER_PORT SIM=http://localhost:$SIM_PORT
+dc="docker compose -p ledger"
+trap '$dc down -v >/dev/null 2>&1' EXIT
+$dc up -d --wait >/dev/null 2>&1 || { echo "the stack did not start"; exit 1; }
+# Warm up first: a cold JVM is a different subject.
+(cd simulator && corepack pnpm run drive steady --seed 1 --duration 45) > "$OUT/warmup.log" 2>&1
+
+[ $# -gt 0 ] || set -- steady degradation flapping bank-outage ghost-storm cost-tradeoff
+rc=0
+for s in "$@"; do
+  empty_stack "$dc" || { echo "payments never settled before $s"; rc=1; break; }
+  { echo "== $s (seed $SEED)"
+    (cd simulator && corepack pnpm run drive "$s" --seed "$SEED" --out "../$OUT/$s.json") || echo "  FAIL the driver reported errors"
+    python scripts/verify-books.py ledger
+  } > "$OUT/$s.log" 2>&1
+  grep -q "^  FAIL" "$OUT/$s.log" && rc=1
+  grep -q "^failures: 0" "$OUT/$s.log" || rc=1
+  grep -E "^==|PASS|FAIL|^       |counts:|injected|failures:|\"errors\"|\"refunds\"" "$OUT/$s.log"
+done
+rm -f "$OUT/warmup.log"
 echo "overall: $([ $rc = 0 ] && echo OK || echo FAILED)"; exit $rc
