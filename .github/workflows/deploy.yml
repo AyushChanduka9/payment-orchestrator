@@ -1,0 +1,104 @@
+name: Deploy
+
+# Every merge to main: build the images, then, after a person has approved it, bring the AWS stack to
+# that commit. Skipped until the repository variables below are set (docs/DEPLOY.md), so a fork or a
+# fresh clone does not fail.
+#   AWS_REGION, AWS_REGISTRY, AWS_STATE_BUCKET, AWS_IMAGES_ROLE, AWS_DEPLOY_ROLE, ALERT_EMAIL,
+#   ALLOWED_CIDRS (JSON list), and optionally DOMAIN_NAME and ZONE_NAME
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: deploy, or destroy the whole stack
+        type: choice
+        options: [deploy, destroy]
+        default: deploy
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false # never stop Terraform half way
+
+permissions:
+  contents: read
+  id-token: write # lets a job prove to AWS who it is; no AWS key is stored in GitHub
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+  TF_VAR_registry: ${{ vars.AWS_REGISTRY }}
+  TF_VAR_image_tag: ${{ github.event.workflow_run.head_sha || github.sha }}
+  TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+  TF_VAR_allowed_cidrs: ${{ vars.ALLOWED_CIDRS }}
+  TF_VAR_domain_name: ${{ vars.DOMAIN_NAME }}
+  TF_VAR_zone_name: ${{ vars.ZONE_NAME }}
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  images:
+    name: Build and push images
+    # Only code that passed CI, and only pushes to main (a pull request also triggers workflow_run).
+    if: >-
+      vars.AWS_IMAGES_ROLE != '' && inputs.action != 'destroy' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_IMAGES_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: bash scripts/cloud.sh push
+        env:
+          IMAGE_TAG: ${{ env.COMMIT }}
+
+  deploy:
+    name: Apply and smoke test
+    needs: images
+    runs-on: ubuntu-latest
+    environment: production # waits here for the manual approval set up in the repository settings
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: terraform -chdir=infra/terraform/stack init -input=false -backend-config="bucket=${{ vars.AWS_STATE_BUCKET }}" -backend-config="region=${{ vars.AWS_REGION }}"
+      # The database migration runs inside this: each service's task migrates before it starts.
+      - run: terraform -chdir=infra/terraform/stack apply -input=false -auto-approve
+      - run: bash scripts/cloud.sh smoke
+        env:
+          IMAGE_TAG: ${{ env.COMMIT }}
+
+  destroy:
+    name: Destroy the stack
+    if: inputs.action == 'destroy' && vars.AWS_DEPLOY_ROLE != ''
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: terraform -chdir=infra/terraform/stack init -input=false -backend-config="bucket=${{ vars.AWS_STATE_BUCKET }}" -backend-config="region=${{ vars.AWS_REGION }}"
+      - run: terraform -chdir=infra/terraform/stack destroy -input=false -auto-approve

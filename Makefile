@@ -7,7 +7,7 @@ endif
 # corepack ships with Node, so nobody needs a global pnpm install.
 PNPM ?= corepack pnpm
 
-.PHONY: up up-observability down test test-java test-ts fmt logs ps clean bench deploy up-cloud sim-run sim-hash sim-drive chaos invariants
+.PHONY: up up-observability down test test-java test-ts fmt logs ps clean bench infra-check cloud-rehearsal up-cloud plan-cloud down-cloud sim-run sim-hash sim-drive chaos invariants
 
 up: ## Build and start the whole local stack; returns when every service is healthy
 	docker compose up -d --build --wait
@@ -61,9 +61,26 @@ invariants: ## Check every invariant of the running stack, also against what the
 clean:
 	$(GRADLEW) clean
 
-# Later phases. They fail loudly instead of pretending to work.
-bench:
-	@echo "make bench arrives in Phase 9" && exit 1
+bench: ## Every number in docs/RESULTS.md, from scratch (about 3 hours; leave the machine alone)
+	python bench/load-test.py steps
+	python bench/load-test.py hold --rate 100
+	python bench/load-test.py overload --rate 250
+	python bench/load-test.py costs --rate 80
+	python bench/compare-strategies.py
+	python bench/report.py
 
-deploy up-cloud:
-	@echo "AWS deploy arrives in Phase 10" && exit 1
+infra-check: ## Format, validate, lint, scan and test the Terraform code; needs no AWS account
+	bash scripts/infra-check.sh
+
+# These use your own AWS login and cost money. See docs/DEPLOY.md first.
+up-cloud: ## Build and push the images, create the AWS stack and run the smoke test
+	bash scripts/cloud.sh up
+
+plan-cloud: ## Show what up-cloud would change
+	bash scripts/cloud.sh plan
+
+down-cloud: ## Destroy the AWS stack and everything in it
+	bash scripts/cloud.sh down
+
+cloud-rehearsal: ## The cloud setup on this machine: SQS protocol, generated keys, restricted database user, smoke test
+	bash scripts/cloud-rehearsal.sh

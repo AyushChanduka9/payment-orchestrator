@@ -18,6 +18,8 @@ next-env.d.ts
 !.env.example
 *.tfstate*
 .terraform/
+*.tfvars
+*.tfplan
 # Tooling
 .claude/settings.local.json
 .jqwik-database

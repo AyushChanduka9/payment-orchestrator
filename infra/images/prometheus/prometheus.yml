@@ -1,0 +1,18 @@
+# Cloud version of infra/observability/prometheus.yml: the number of copies changes, so they are
+# found through DNS (AWS Cloud Map lists one address per running task).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: payments
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - names: [payments-api.payorch.internal]
+        type: A
+        port: 8080
+        refresh_interval: 10s
+      - names: [payments-worker.payorch.internal]
+        type: A
+        port: 8081
+        refresh_interval: 10s

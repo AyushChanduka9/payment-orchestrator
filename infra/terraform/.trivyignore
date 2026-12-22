@@ -1,0 +1,13 @@
+# Findings we looked at and accept. Everything else of severity HIGH or CRITICAL fails the build.
+
+# The state bucket is encrypted with S3's own key; an own KMS key would only add cost and a policy.
+AWS-0132
+# CloudWatch may not publish to a topic that uses the free AWS-managed key, and drops alarms silently
+# (D-073). The messages contain no payment data.
+AWS-0095
+# Redis holds routing statistics only, inside our network (see modules/data).
+AWS-0051
+# The load balancer is the public entrance. Who may use it is limited by allowed_cidrs.
+AWS-0053
+# Tasks may reach any address, but only on port 443: AWS's own services and merchants' webhooks.
+AWS-0104

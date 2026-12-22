@@ -1,0 +1,63 @@
+# The local stack set up like the cloud: the migration image instead of mounted files, generated keys,
+# the restricted database user, SQS (ElasticMQ speaks its protocol) and the dashboard's password.
+# Used by scripts/cloud-rehearsal.sh, which makes up the keys.
+x-cloud: &cloud
+  PAYORCH_REQUIRE_REAL_SECRETS: "true"
+  PAYORCH_ADMIN_KEY: ${R_ADMIN:?}
+  DB_PASSWORD: ${R_DB:?}
+  PAYORCH_QUEUE_TYPE: sqs
+  PAYORCH_QUEUE_SQS_URL: http://sqs:9324/000000000000/payorch-events
+  AWS_ENDPOINT_URL_SQS: http://sqs:9324
+  AWS_REGION: ap-south-1
+  AWS_ACCESS_KEY_ID: rehearsal
+  AWS_SECRET_ACCESS_KEY: rehearsal
+
+services:
+  sqs:
+    image: softwaremill/elasticmq-native:1.7.1
+    volumes:
+      - ./infra/images/elasticmq.conf:/opt/elasticmq.conf:ro
+
+  migrate:
+    image: payment-orchestrator-migrate
+    build:
+      context: .
+      dockerfile: infra/images/migrate/Dockerfile
+    command: migrate
+    volumes: !reset []
+    environment:
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/payorch
+      FLYWAY_USER: payorch
+      FLYWAY_PASSWORD: payorch
+      FLYWAY_CONNECT_RETRIES: "10"
+      FLYWAY_PLACEHOLDERS_APP_PASSWORD: ${R_DB:?}
+      FLYWAY_PLACEHOLDERS_MERCHANT_KEY: ${R_MERCHANT:?}
+      FLYWAY_PLACEHOLDERS_MERCHANT_SIGNING: ${R_SIGNING:?}
+      FLYWAY_PLACEHOLDERS_MERCHANT_WEBHOOK_URL: http://merchant:9000/hook
+
+  payments-api:
+    environment:
+      <<: *cloud
+      PAYORCH_GATEWAYS_ALPHA_WEBHOOKSECRET: ${R_ALPHA:?}
+      PAYORCH_GATEWAYS_BETA_WEBHOOKSECRET: ${R_BETA:?}
+      PAYORCH_GATEWAYS_GAMMA_WEBHOOKSECRET: ${R_GAMMA:?}
+
+  payments-worker:
+    environment:
+      <<: *cloud
+
+  simulator:
+    volumes: !reset []
+    environment:
+      WEBHOOK_SECRET_ALPHA: ${R_ALPHA:?}
+      WEBHOOK_SECRET_BETA: ${R_BETA:?}
+      WEBHOOK_SECRET_GAMMA: ${R_GAMMA:?}
+      DRIVE_API_KEY: ${R_MERCHANT:?}
+      ADMIN_KEY: ${R_ADMIN:?}
+
+  # A merchant that checks every signature and counts what it was told.
+  merchant:
+    image: payment-orchestrator-simulator
+    command: ["node", "-e", "${MERCHANT_JS:?}"]
+    environment:
+      SECRET: ${R_SIGNING:?}
