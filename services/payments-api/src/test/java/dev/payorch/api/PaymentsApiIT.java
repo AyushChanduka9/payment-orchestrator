@@ -1,13 +1,20 @@
 package dev.payorch.api;
 
 import static dev.payorch.engine.testing.PostgresTestBase.JDBC;
+import static dev.payorch.engine.testing.PostgresTestBase.MERCHANT;
 import static dev.payorch.engine.testing.PostgresTestBase.POSTGRES;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.payorch.api.idempotency.IdempotencyRepository;
+import dev.payorch.api.payment.CreatePaymentRequest;
+import dev.payorch.api.payment.PaymentService;
 import dev.payorch.core.GatewayResult;
 import dev.payorch.engine.GatewayClients;
+import dev.payorch.engine.PaymentDriver;
+import dev.payorch.engine.PaymentRepository;
 import dev.payorch.engine.testing.Gateways;
 import dev.payorch.engine.testing.ScriptedGateway;
 import java.nio.charset.StandardCharsets;
@@ -36,6 +43,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** The public API end to end: auth, validation, idempotency, and the failure semantics. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -71,6 +79,10 @@ class PaymentsApiIT {
 
   @Autowired TestRestTemplate http;
   @Autowired Gateways gateways;
+  @Autowired PaymentService service;
+  @Autowired TransactionTemplate tx;
+  @Autowired PaymentRepository payments;
+  @Autowired IdempotencyRepository keys;
   ScriptedGateway gateway; // alpha: the first choice
 
   @BeforeEach
@@ -416,6 +428,40 @@ class PaymentsApiIT {
     assertThat(p.get("state").asText()).isEqualTo("resolving"); // we do not know if it charged
     assertThat(p.at("/attempts/0/state").asText()).isEqualTo("unknown");
     assertThat(gateway.calls).hasSize(1); // the takeover did NOT call the gateway again
+    assertThat(paymentsWithRef(ref)).isEqualTo(1);
+  }
+
+  /**
+   * The process dies after accepting the payment (key claimed, payment stored) and before its first
+   * routing step. Nobody was charged and no attempt exists, so the retry simply starts the payment.
+   */
+  @Test
+  void crashRightAfterAcceptingThenALaterRetryFinishesTheSamePayment() {
+    PaymentDriver dies =
+        new PaymentDriver(null, null, null, null, null, null, null, null, 3, () -> 0) {
+          @Override
+          public void drive(UUID paymentId, long budgetMs) {
+            throw new ScriptedGateway.ProcessCrash();
+          }
+        };
+    PaymentService dyingService = new PaymentService(tx, JDBC, payments, keys, dies, 10_000);
+    String key = "k-" + UUID.randomUUID();
+    String ref = ref();
+    var request =
+        new CreatePaymentRequest(10_000L, "INR", "card", "411111", ref, java.util.Map.of());
+    assertThatThrownBy(() -> dyingService.create(MERCHANT, key, "hash", request))
+        .isInstanceOf(ScriptedGateway.ProcessCrash.class);
+    assertThat(gateway.calls).isEmpty();
+    assertThat(paymentsWithRef(ref)).isEqualTo(1); // accepted, so it must not be forgotten
+
+    JDBC.update(
+        "update idempotency_keys set locked_until = now() - interval '1 second' where idempotency_key = ?",
+        key);
+    var answer = service.create(MERCHANT, key, "hash", request);
+
+    assertThat(answer.status()).isEqualTo(201);
+    assertThat(answer.body()).contains("\"state\":\"captured\"");
+    assertThat(gateway.calls).hasSize(1);
     assertThat(paymentsWithRef(ref)).isEqualTo(1);
   }
 }
