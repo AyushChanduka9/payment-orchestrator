@@ -250,6 +250,7 @@ module "dashboard" {
   }
   secrets = {
     ADMIN_KEY          = local.secret.admin_key
+    MERCHANT_KEY       = local.secret.merchant_key # the pretend shop at /checkout
     DASHBOARD_PASSWORD = local.secret.dashboard_password
   }
   secret_arns = [aws_secretsmanager_secret.app.arn]

@@ -103,6 +103,7 @@ export interface Story {
   }[];
   reversals: {
     id: string;
+    attempt_id: string;
     gateway: string;
     reason: string;
     state: string;

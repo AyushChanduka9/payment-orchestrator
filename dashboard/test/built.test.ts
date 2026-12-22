@@ -6,6 +6,8 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const KEY = 'marker-admin-key-7f3a91';
+const SHOP_KEY = 'marker-shop-key-5d20c8';
+const ORDER = '0b9f3c52-7a53-4f0e-9d57-2f1f4c1b8a11';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const NEXT = path.join(ROOT, 'node_modules/next/dist/bin/next');
 const PORT = 3917;
@@ -14,6 +16,7 @@ const BASE = `http://127.0.0.1:${String(PORT)}`;
 /** Builds the real thing and runs it against a stand-in engine. */
 describe('the built dashboard', () => {
   const seen: { url: string; key: string | undefined; body: string }[] = [];
+  const paid: { authorization: unknown; idempotency: unknown; body: unknown }[] = [];
   let engine: http.Server;
   let app: ChildProcess;
   let start: (port: number, extra: Record<string, string>) => Promise<ChildProcess>;
@@ -24,8 +27,17 @@ describe('the built dashboard', () => {
       req.on('data', (c: Buffer) => (body += c.toString()));
       req.on('end', () => {
         const key = req.headers['x-admin-key'] as string | undefined;
+        if (req.url === '/v1/payments') {
+          paid.push({
+            authorization: req.headers.authorization,
+            idempotency: req.headers['idempotency-key'],
+            body: JSON.parse(body),
+          });
+        }
         seen.push({ url: `${req.method ?? ''} ${req.url ?? ''}`, key, body });
-        res.setHeader('content-type', 'application/json').end('{"payments":[],"gateways":[]}');
+        res
+          .setHeader('content-type', 'application/json')
+          .end('{"payments":[],"gateways":[],"charges":[]}');
       });
     });
     await new Promise<void>((r) => engine.listen(0, '127.0.0.1', r));
@@ -35,6 +47,7 @@ describe('the built dashboard', () => {
       NODE_ENV: 'production' as const,
       NEXT_TELEMETRY_DISABLED: '1',
       ADMIN_KEY: KEY,
+      MERCHANT_KEY: SHOP_KEY,
       API_URL: url,
       SIM_URL: url,
       PROMETHEUS_URL: 'http://127.0.0.1:9', // nothing answers there
@@ -77,6 +90,8 @@ describe('the built dashboard', () => {
     for (const f of files) {
       const text = readFileSync(path.join(f.parentPath, f.name), 'utf8').toLowerCase();
       expect(text.includes(KEY), f.name).toBe(false);
+      expect(text.includes(SHOP_KEY), f.name).toBe(false);
+      expect(text.includes('merchant_key'), f.name).toBe(false);
       expect(text.includes('admin_key'), f.name).toBe(false);
       expect(text.includes('x-admin-key'), f.name).toBe(false);
     }
@@ -84,14 +99,24 @@ describe('the built dashboard', () => {
 
   it('sends the key to the engine, and never back to the browser', async () => {
     const paths = [
-      ...['/', '/health', '/payments', '/payments/some-id', '/exceptions', '/scenarios'],
+      ...[
+        '/',
+        '/checkout',
+        '/live',
+        '/health',
+        '/payments',
+        '/payments/some-id',
+        '/exceptions',
+        '/scenarios',
+      ],
       ...['/api/routing', '/api/payments', '/api/payments/x', '/api/exceptions', '/api/drive'],
-      ...['/api/scenarios', '/api/series/share?from=1'],
+      ...[`/api/checkout/${ORDER}`, '/api/scenarios', '/api/series/share?from=1'],
     ];
     for (const p of paths) {
       const res = await fetch(BASE + p);
       const all = JSON.stringify([...res.headers]) + (await res.text());
-      expect(all.includes(KEY), p).toBe(false);
+      expect(all.includes(KEY) || all.includes(SHOP_KEY), p).toBe(false);
+      if (!p.includes('/series')) expect(res.status, p).toBe(200);
     }
     expect(seen.find((s) => s.url === 'GET /v1/routing/stats')?.key).toBe(KEY);
     // The simulator has no business knowing it.
@@ -118,6 +143,44 @@ describe('the built dashboard', () => {
       url: 'PUT /v1/routing/strategy',
       key: KEY,
       body: '{"strategy":"static"}',
+    });
+  });
+
+  it('pays with the price and the key of the server, whatever the browser sends', async () => {
+    const order = (body: object, origin = BASE): Promise<Response> =>
+      fetch(`${BASE}/api/checkout`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const good = { key: ORDER, card: 'lost', method: 'card' };
+    expect((await order({ ...good, amount_minor: 1 })).status).toBe(400);
+    expect((await order(good, 'https://evil.example')).status).toBe(403);
+    expect(paid).toEqual([]);
+    const res = await order(good);
+    expect(JSON.stringify([...res.headers]) + (await res.text())).not.toContain(SHOP_KEY);
+    expect(paid).toEqual([
+      {
+        authorization: `Bearer ${SHOP_KEY}`,
+        idempotency: ORDER,
+        body: {
+          amount_minor: 49_900,
+          currency: 'INR',
+          method: 'card',
+          instrument: 'test_lost',
+          customer_ref: `shop-${ORDER}`,
+        },
+      },
+    ]);
+  });
+
+  it('shows only orders of the shop, by their key', async () => {
+    const before = seen.length;
+    expect((await fetch(`${BASE}/api/checkout/ord-000001`)).status).toBe(404);
+    expect(seen.length).toBe(before);
+    expect(await (await fetch(`${BASE}/api/checkout/${ORDER}`)).json()).toEqual({
+      story: null,
+      charges: [],
     });
   });
 

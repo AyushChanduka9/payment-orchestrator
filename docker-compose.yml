@@ -161,6 +161,7 @@ services:
       PROMETHEUS_URL: http://prometheus:9090
       GRAFANA_URL: http://localhost:${GRAFANA_PORT:-3001} # opened by the browser, not by the server
       ADMIN_KEY: ${ADMIN_KEY:-admin_key_dev}
+      MERCHANT_KEY: ${MERCHANT_KEY:-test_key_dev_merchant_1} # the pretend shop at /checkout
     depends_on:
       payments-api:
         condition: service_healthy

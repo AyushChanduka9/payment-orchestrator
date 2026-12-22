@@ -32,7 +32,7 @@ body {
     sans-serif;
 }
 
-header {
+.console-header {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -42,37 +42,41 @@ header {
   border-bottom: 1px solid var(--border);
 }
 
-h1,
-h2 {
+.console-header h1,
+.card h2 {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
 }
 
-nav {
+.console-header h1 a {
+  text-decoration: none;
+}
+
+.console-header nav {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
   flex: 1 1 440px;
 }
 
-nav a {
+.console-header nav a {
   color: var(--ink-2);
   text-decoration: none;
   padding: 4px 0;
   border-bottom: 2px solid transparent;
 }
 
-nav a:hover {
+.console-header nav a:hover {
   color: var(--ink);
 }
 
-nav a[aria-current] {
+.console-header nav a[aria-current] {
   color: var(--ink);
   border-color: var(--ink);
 }
 
-main {
+.console-main {
   max-width: 1200px;
   margin: 0 auto;
   padding: 24px;

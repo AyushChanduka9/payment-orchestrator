@@ -12,6 +12,8 @@ export const env = {
   simUrl: () => required('SIM_URL'),
   prometheusUrl: () => required('PROMETHEUS_URL'),
   adminKey: () => required('ADMIN_KEY'),
+  /** The pretend shop's own key. It can create payments, but not change the engine. */
+  merchantKey: () => required('MERCHANT_KEY'),
   /** null: only for this machine. An address without a password is a mistake, not an open door. */
   remote: () => {
     const origin = process.env['DASHBOARD_ORIGIN'] ?? '';

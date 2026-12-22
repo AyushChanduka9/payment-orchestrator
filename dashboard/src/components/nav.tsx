@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 const SCREENS = [
-  ['/', 'Routing share'],
+  ['/live', 'Routing share'],
   ['/health', 'Gateway health'],
   ['/payments', 'Payments'],
   ['/exceptions', 'Exceptions'],
@@ -17,11 +17,7 @@ export function Nav(): ReactNode {
   return (
     <nav aria-label="Screens">
       {SCREENS.map(([href, name]) => (
-        <Link
-          key={href}
-          href={href}
-          aria-current={(href === '/' ? path === '/' : path.startsWith(href)) ? 'page' : undefined}
-        >
+        <Link key={href} href={href} aria-current={path.startsWith(href) ? 'page' : undefined}>
           {name}
         </Link>
       ))}
