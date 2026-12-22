@@ -105,4 +105,22 @@ class PaymentsWorkerSmokeIT {
                 .value())
         .isEqualTo(404);
   }
+
+  @Test
+  void invariantsOnDemandNeedTheAdminKey() {
+    assertThat(http.getForEntity("/internal/invariants", String.class).getStatusCode().value())
+        .isEqualTo(401);
+    var headers = new org.springframework.http.HttpHeaders();
+    headers.set("X-Admin-Key", "admin_key_dev");
+    var answer =
+        http.exchange(
+            "/internal/invariants",
+            org.springframework.http.HttpMethod.GET,
+            new org.springframework.http.HttpEntity<>(headers),
+            String.class);
+    assertThat(answer.getStatusCode().value()).isEqualTo(200);
+    assertThat(answer.getBody()).contains("\"count\":0");
+    assertThat(http.getForObject("/actuator/prometheus", String.class))
+        .containsPattern("invariant_violations\\{[^}]*} 0\\.0");
+  }
 }

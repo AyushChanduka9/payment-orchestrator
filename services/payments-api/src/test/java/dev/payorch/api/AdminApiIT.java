@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.payorch.core.GatewayResult;
+import dev.payorch.engine.testing.BrokenOnPurpose;
 import dev.payorch.engine.testing.Gateways;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
@@ -315,6 +316,7 @@ class AdminApiIT {
   }
 
   @Test
+  @BrokenOnPurpose("one row of each kind, inserted by hand")
   void whatNeedsAPersonIsListed() throws Exception {
     String id = pay().get("id").asText();
     String attempt =

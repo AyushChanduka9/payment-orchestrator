@@ -10,6 +10,7 @@ import dev.payorch.engine.EngineMetrics;
 import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.OutcomeReport;
+import dev.payorch.engine.testing.BrokenOnPurpose;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -230,6 +231,7 @@ class OutcomeApplierIT {
   }
 
   @Test
+  @BrokenOnPurpose("the states alone matter here: no next check is set")
   void aFailureVerdictDoesNotAutoResolveAParkedPayment() {
     UUID[] ids = paymentWithAttempt("needs_review", "unknown");
     assertThat(
@@ -304,6 +306,7 @@ class OutcomeApplierIT {
   // ---- outbox atomicity -----------------------------------------------------------------------
 
   @Test
+  @BrokenOnPurpose("captures by hand")
   void anOutboxEventExistsIfAndOnlyIfTheStateChangeCommitted() {
     UUID[] ids = paymentWithAttempt("attempt_pending", "pending");
     TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(DATA_SOURCE));

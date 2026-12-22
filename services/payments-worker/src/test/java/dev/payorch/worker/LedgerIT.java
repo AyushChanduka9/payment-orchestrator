@@ -11,6 +11,7 @@ import dev.payorch.core.AttemptOutcome;
 import dev.payorch.core.StatusAnswer;
 import dev.payorch.core.StatusReport;
 import dev.payorch.engine.OutcomeReport;
+import dev.payorch.engine.testing.BrokenOnPurpose;
 import dev.payorch.worker.resolver.ResolverConfig;
 import dev.payorch.worker.resolver.StatusResolverJob;
 import dev.payorch.worker.reversal.ReversalConfig;
@@ -135,6 +136,7 @@ class LedgerIT {
 
   /** The same checks the live runs use must accept correct books and notice wrong ones. */
   @Test
+  @BrokenOnPurpose("writes journals by hand")
   void theLedgerCheckAcceptsCorrectBooksAndNoticesWrongOnes() throws Exception {
     String check = Files.readString(Path.of("../../db/checks/ledger.sql"));
     aDoubleChargeIsOwedToTheCustomer_neverToTheMerchant_andWeAbsorbItsFee();
@@ -181,6 +183,7 @@ class LedgerIT {
   }
 
   @Test
+  @BrokenOnPurpose("writes journals by hand")
   void aBalancedJournalCannotBeUnbalancedLater() {
     UUID p = paymentWithAttempt("failed", "failed")[0];
     UUID j = journal(p, "'a','debit',100", "'b','credit',100");
@@ -190,6 +193,7 @@ class LedgerIT {
   }
 
   @Test
+  @BrokenOnPurpose("writes journals by hand")
   void ledgerLinesCanNeverBeChangedOrDeleted() {
     UUID p = paymentWithAttempt("failed", "failed")[0];
     UUID j = journal(p, "'a','debit',100", "'b','credit',100");

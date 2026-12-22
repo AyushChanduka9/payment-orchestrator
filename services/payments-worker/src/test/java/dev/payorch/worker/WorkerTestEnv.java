@@ -5,11 +5,14 @@ import static dev.payorch.engine.testing.PostgresTestBase.JDBC;
 
 import dev.payorch.core.PaymentMethod;
 import dev.payorch.engine.EngineMetrics;
+import dev.payorch.engine.GatewayClients;
 import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
 import dev.payorch.engine.testing.Gateways;
+import dev.payorch.engine.testing.PostgresTestBase;
+import dev.payorch.gateway.GatewayClient;
 import dev.payorch.routing.GatewayAvailability;
 import dev.payorch.routing.GatewayHealth;
 import dev.payorch.routing.GatewayProfile;
@@ -17,6 +20,7 @@ import dev.payorch.routing.PriorityRouter;
 import dev.payorch.routing.RoutingStats;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -33,15 +37,20 @@ final class WorkerTestEnv {
   final EngineMetrics metrics = new EngineMetrics(meters);
   final OutcomeApplier applier = new JdbcOutcomeApplier(jdbc, tx, metrics);
   final PaymentRepository payments = new PaymentRepository(jdbc, metrics);
+  final GatewayClients clients;
   final PaymentDriver driver;
 
   WorkerTestEnv() {
+    this(null);
+  }
+
+  /**
+   * @param custom gateways to use instead of the scripted ones
+   */
+  WorkerTestEnv(Map<String, GatewayClient> custom) {
+    clients = custom == null ? gateways.clients() : new GatewayClients(custom);
     // Each test starts clean: leftover due checks from other tests would be picked up by the jobs.
-    jdbc.execute(
-        // The ledger refuses TRUNCATE, so a superuser test connection switches triggers off for
-        // this.
-        "SET session_replication_role = replica; TRUNCATE payments, payment_attempts, reversals, idempotency_keys, inbound_webhook_events,"
-            + " outbox_events CASCADE");
+    PostgresTestBase.deletePayments();
     Set<PaymentMethod> all = Set.of(PaymentMethod.values());
     PriorityRouter router =
         new PriorityRouter(
@@ -56,7 +65,7 @@ final class WorkerTestEnv {
             payments,
             applier,
             router,
-            gateways.clients(),
+            clients,
             GatewayHealth.NONE,
             RoutingStats.NONE,
             metrics,

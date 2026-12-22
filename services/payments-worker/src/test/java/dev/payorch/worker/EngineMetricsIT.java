@@ -3,7 +3,6 @@ package dev.payorch.worker;
 import static dev.payorch.engine.testing.PostgresTestBase.JDBC;
 import static dev.payorch.engine.testing.PostgresTestBase.MERCHANT;
 import static dev.payorch.engine.testing.PostgresTestBase.addAttempt;
-import static dev.payorch.engine.testing.PostgresTestBase.capture;
 import static dev.payorch.engine.testing.PostgresTestBase.paymentWithAttempt;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -133,7 +132,7 @@ class EngineMetricsIT {
   @Test
   void resolutionByPollingIsTimedFromTheMomentItBecameUnknown() {
     unknownFor(20);
-    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.SUCCEEDED);
+    env.gateways.alpha.statusBehaviour = id -> new StatusReport(StatusAnswer.SUCCEEDED, "gw", 300L);
     resolver().runOnce();
     assertThat(timed("unknown.resolution", "gateway", "alpha", "resolved_by", "poll")).isEqualTo(1);
     assertThat(env.meters.get("unknown.resolution").timer().totalTime(TimeUnit.SECONDS))
@@ -159,13 +158,16 @@ class EngineMetricsIT {
 
   @Test
   void aDoubleChargeIsNotACapture() {
-    UUID[] ids = paymentWithAttempt("routing", "failed");
-    capture(ids[0], addAttempt(ids[0], 2, "beta", "succeeded"));
+    UUID[] ids = paymentWithAttempt("attempt_pending", "failed");
+    env.applier.applyAttemptOutcome(
+        addAttempt(ids[0], 2, "beta", "pending"), report(AttemptOutcome.SUCCEEDED, "api"));
+    double captures = count("payment.captures");
     env.applier.applyAttemptOutcome(ids[1], report(AttemptOutcome.SUCCEEDED, "webhook"));
     env.applier.applyAttemptOutcome(ids[1], report(AttemptOutcome.SUCCEEDED, "webhook"));
     assertThat(count("double.charges.detected", "gateway", "alpha")).isEqualTo(1);
-    assertThat(count("payments")).isZero();
-    assertThat(count("payment.captures")).isZero();
+    assertThat(count("payments")).as("only beta's capture").isEqualTo(1);
+    assertThat(count("payment.captures")).as("only beta's capture").isEqualTo(captures);
+    assertThat(captures).isEqualTo(1);
   }
 
   @Test

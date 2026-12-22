@@ -6,6 +6,7 @@ import static dev.payorch.engine.testing.PostgresTestBase.paymentWithAttempt;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.payorch.engine.testing.BrokenOnPurpose;
 import dev.payorch.engine.testing.Gateways;
 import dev.payorch.gateway.SettlementReport;
 import java.time.Duration;
@@ -19,6 +20,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** The job around the matcher: files, runs, reruns, midnight, and what stays open. */
+@BrokenOnPurpose("charges are inserted by hand, on past dates, without the ledger")
 class ReconJobIT {
   static final LocalDate DAY = LocalDate.of(2026, 1, 10);
   static final Duration GRACE = Duration.ofMinutes(10);
@@ -29,9 +31,12 @@ class ReconJobIT {
 
   @BeforeEach
   void clean() {
-    JDBC.execute(
-        "SET session_replication_role = replica; TRUNCATE payments, payment_attempts, refunds,"
-            + " reversals, settlement_files, recon_runs, recon_exceptions CASCADE");
+    tx.executeWithoutResult(st -> {
+      JDBC.execute("SET LOCAL session_replication_role = replica");
+      JDBC.execute(
+          "TRUNCATE payments, payment_attempts, refunds,"
+              + " reversals, settlement_files, recon_runs, recon_exceptions CASCADE");
+    });
   }
 
   /** A captured charge of 10,000 with fee 200 on alpha, started and learned at the given times. */

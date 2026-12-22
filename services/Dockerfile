@@ -8,6 +8,7 @@ WORKDIR /src
 COPY settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
 COPY libs libs
+COPY db/checks db/checks
 COPY services services
 ARG SERVICE
 RUN gradle --no-daemon :services:${SERVICE}:bootJar

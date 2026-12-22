@@ -1,5 +1,6 @@
 package dev.payorch.engine.testing;
 
+import com.zaxxer.hikari.HikariDataSource;
 import dev.payorch.core.UuidV7Generator;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -7,7 +8,8 @@ import java.util.UUID;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 /** One shared Postgres for all DB tests in a JVM (started once, migrated once). */
@@ -25,14 +27,32 @@ public final class PostgresTestBase {
         .locations("filesystem:../../db/migrations", "filesystem:../../db/seed")
         .load()
         .migrate();
-    DriverManagerDataSource ds =
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    // Pooled: with a new connection per statement most of the test time went into connecting.
+    HikariDataSource ds = new HikariDataSource();
+    ds.setJdbcUrl(POSTGRES.getJdbcUrl());
+    ds.setUsername(POSTGRES.getUsername());
+    ds.setPassword(POSTGRES.getPassword());
+    ds.setMaximumPoolSize(30);
+    ds.setMinimumIdle(2);
     DATA_SOURCE = ds;
     JDBC = new JdbcTemplate(ds);
+    InvariantsAfterEachTest.databaseUsed = true;
   }
 
   private PostgresTestBase() {}
+
+  /** Empties every table that hangs off payments. */
+  public static void deletePayments() {
+    TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(DATA_SOURCE));
+    tx.executeWithoutResult(st -> {
+      // The ledger refuses TRUNCATE, so the superuser test connection switches triggers off for
+      // this one transaction.
+      JDBC.execute("SET LOCAL session_replication_role = replica");
+      JDBC.execute(
+          "TRUNCATE payments, payment_attempts, reversals, refunds, idempotency_keys,"
+              + " inbound_webhook_events, outbox_events CASCADE");
+    });
+  }
 
   /**
    * A payment in the given state with one attempt in the given state. Returns {paymentId,

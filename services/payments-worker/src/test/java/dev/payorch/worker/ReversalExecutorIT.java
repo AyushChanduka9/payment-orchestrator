@@ -4,6 +4,8 @@ import static dev.payorch.engine.testing.PostgresTestBase.JDBC;
 import static dev.payorch.engine.testing.PostgresTestBase.paymentWithAttempt;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.payorch.core.AttemptOutcome;
+import dev.payorch.engine.OutcomeReport;
 import dev.payorch.gateway.ReversalResult;
 import dev.payorch.worker.reversal.ReversalConfig;
 import dev.payorch.worker.reversal.ReversalExecutor;
@@ -44,14 +46,11 @@ class ReversalExecutorIT {
    * attempt, reversal}.
    */
   UUID[] pendingReversal() {
-    UUID[] ids = paymentWithAttempt("failed", "succeeded");
-    UUID reversal = UUID.randomUUID();
-    JDBC.update(
-        "insert into reversals (id, payment_id, attempt_id, gateway, reason, amount_minor, next_try_at, created_at, updated_at)"
-            + " values (?,?,?,'alpha','late_success',10000, now() - interval '1 second', now(), now())",
-        reversal,
-        ids[0],
-        ids[1]);
+    UUID[] ids = paymentWithAttempt("failed", "declined");
+    env.applier.applyAttemptOutcome(
+        ids[1], new OutcomeReport(AttemptOutcome.SUCCEEDED, "gw", 300L, null, "webhook"));
+    UUID reversal =
+        JDBC.queryForObject("select id from reversals where attempt_id = ?", UUID.class, ids[1]);
     return new UUID[] {ids[0], ids[1], reversal};
   }
 

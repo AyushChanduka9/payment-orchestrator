@@ -57,7 +57,7 @@ class StatusResolverJobIT {
   @Test
   void ghostSuccess_statusSaysSucceeded_capturesWithoutAnyFailover() {
     UUID[] ids = resolving(10, 60);
-    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.SUCCEEDED);
+    env.gateways.alpha.statusBehaviour = id -> new StatusReport(StatusAnswer.SUCCEEDED, "gw", 300L);
     assertThat(job.runOnce()).isEqualTo(1);
     assertThat(env.paymentState(ids[0])).isEqualTo("captured");
     assertThat(env.attemptState(ids[1])).isEqualTo("succeeded");
@@ -135,7 +135,7 @@ class StatusResolverJobIT {
   @Test
   void aConclusiveAnswerStillWinsEvenPastTheDeadline() {
     UUID[] ids = resolving(90, -1);
-    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.SUCCEEDED);
+    env.gateways.alpha.statusBehaviour = id -> new StatusReport(StatusAnswer.SUCCEEDED, "gw", 300L);
     job.runOnce();
     assertThat(env.paymentState(ids[0])).isEqualTo("captured");
   }
@@ -146,7 +146,7 @@ class StatusResolverJobIT {
     JDBC.update(
         "update payment_attempts set created_at = now() - interval '10 minutes', next_check_at = now() - interval '1 second' where id = ?",
         ids[1]);
-    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.SUCCEEDED);
+    env.gateways.alpha.statusBehaviour = id -> new StatusReport(StatusAnswer.SUCCEEDED, "gw", 300L);
     job.runOnce();
     assertThat(env.paymentState(ids[0])).isEqualTo("captured");
   }
@@ -177,7 +177,7 @@ class StatusResolverJobIT {
   void fourConcurrentJobsCheckEachAttemptOnce() throws Exception {
     List<UUID[]> all = new ArrayList<>();
     for (int i = 0; i < 12; i++) all.add(resolving(10, 60));
-    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.SUCCEEDED);
+    env.gateways.alpha.statusBehaviour = id -> new StatusReport(StatusAnswer.SUCCEEDED, "gw", 300L);
     ExecutorService pool = Executors.newFixedThreadPool(4);
     CountDownLatch go = new CountDownLatch(1);
     List<Future<Integer>> fs = new ArrayList<>();

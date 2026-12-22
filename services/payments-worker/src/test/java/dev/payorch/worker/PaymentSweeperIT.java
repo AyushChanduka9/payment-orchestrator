@@ -4,6 +4,7 @@ import static dev.payorch.engine.testing.PostgresTestBase.JDBC;
 import static dev.payorch.engine.testing.PostgresTestBase.paymentWithAttempt;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.payorch.engine.testing.BrokenOnPurpose;
 import dev.payorch.worker.sweeper.PaymentSweeper;
 import java.time.Duration;
 import java.util.UUID;
@@ -64,6 +65,7 @@ class PaymentSweeperIT {
   }
 
   @Test
+  @BrokenOnPurpose("the states alone matter here: no deadline or next check is set")
   void resolvingAndFailedPaymentsAreNotTheSweepersBusiness() {
     UUID[] resolving = paymentWithAttempt("resolving", "unknown");
     UUID[] failed = paymentWithAttempt("failed", "declined");

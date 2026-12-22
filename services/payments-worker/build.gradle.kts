@@ -17,6 +17,7 @@ dependencies {
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation(testFixtures(project(":libs:engine")))
+    testImplementation(rootProject.libs.jqwik) // property-based tests (listed in the spec's stack)
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.testcontainers:postgresql")
     // Flyway only runs inside tests here; in Docker a separate one-shot container migrates (see DECISIONS.md).
@@ -27,4 +28,9 @@ dependencies {
 // Fixed name so the Dockerfile does not have to guess the version suffix.
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
     archiveFileName.set("app.jar")
+}
+
+// Each random history talks to a real database, so far fewer than jqwik's default 1000 tries.
+tasks.named<Test>("integrationTest") {
+    systemProperty("jqwik.tries.default", findProperty("propertyTries") ?: "100")
 }

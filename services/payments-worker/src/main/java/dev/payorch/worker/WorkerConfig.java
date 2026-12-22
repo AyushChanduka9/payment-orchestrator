@@ -2,6 +2,7 @@ package dev.payorch.worker;
 
 import dev.payorch.engine.EngineMetrics;
 import dev.payorch.engine.GatewayClients;
+import dev.payorch.engine.InvariantChecker;
 import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
@@ -13,6 +14,7 @@ import dev.payorch.queue.RedisStreamQueue;
 import dev.payorch.routing.BreakerGatewayHealth;
 import dev.payorch.routing.Router;
 import dev.payorch.routing.RoutingStats;
+import dev.payorch.worker.invariants.InvariantJob;
 import dev.payorch.worker.outbox.OutboxPublisher;
 import dev.payorch.worker.outbox.OutboxScheduler;
 import dev.payorch.worker.recon.ReconJob;
@@ -23,6 +25,7 @@ import dev.payorch.worker.reversal.RefundExecutor;
 import dev.payorch.worker.reversal.ReversalConfig;
 import dev.payorch.worker.reversal.ReversalExecutor;
 import dev.payorch.worker.sweeper.PaymentSweeper;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -162,6 +165,16 @@ class WorkerConfig {
       @Value("${payorch.recon.grace:10m}") Duration grace,
       @Value("${payorch.recon.lookback-days:3}") int lookbackDays) {
     return new ReconJob(jdbc, tx, gateways, grace, lookbackDays);
+  }
+
+  @Bean
+  AdminKey adminKey(@Value("${payorch.admin-key:admin_key_dev}") String key) {
+    return new AdminKey(key);
+  }
+
+  @Bean
+  InvariantJob invariantJob(JdbcTemplate jdbc, MeterRegistry registry) {
+    return new InvariantJob(new InvariantChecker(jdbc), registry);
   }
 
   /** Off in local compose: the simulator forgets past days when it restarts. */

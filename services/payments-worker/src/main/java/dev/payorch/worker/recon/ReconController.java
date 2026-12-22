@@ -1,7 +1,6 @@
 package dev.payorch.worker.recon;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import dev.payorch.worker.AdminKey;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Map;
@@ -17,15 +16,13 @@ import org.springframework.web.bind.annotation.RestController;
 class ReconController {
   private final ReconJob job;
   private final Duration grace;
-  private final byte[] adminKey;
+  private final AdminKey adminKey;
 
   ReconController(
-      ReconJob job,
-      @Value("${payorch.recon.grace:10m}") Duration grace,
-      @Value("${payorch.admin-key:admin_key_dev}") String adminKey) {
+      ReconJob job, @Value("${payorch.recon.grace:10m}") Duration grace, AdminKey adminKey) {
     this.job = job;
     this.grace = grace;
-    this.adminKey = adminKey.getBytes(StandardCharsets.UTF_8);
+    this.adminKey = adminKey;
   }
 
   @PostMapping("/internal/recon/runs")
@@ -34,7 +31,7 @@ class ReconController {
       @RequestParam String gateway,
       @RequestParam LocalDate date,
       @RequestParam(value = "grace_seconds", required = false) Long graceSeconds) {
-    if (key == null || !MessageDigest.isEqual(adminKey, key.getBytes(StandardCharsets.UTF_8))) {
+    if (!adminKey.matches(key)) {
       return error(401, "unauthorized", "send the admin key in X-Admin-Key");
     }
     if (!java.util.Set.of("alpha", "beta", "gamma").contains(gateway)) {
