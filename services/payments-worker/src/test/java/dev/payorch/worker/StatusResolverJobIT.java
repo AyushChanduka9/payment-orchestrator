@@ -5,6 +5,7 @@ import static dev.payorch.engine.testing.PostgresTestBase.paymentWithAttempt;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.payorch.core.StatusAnswer;
+import dev.payorch.core.StatusReport;
 import dev.payorch.worker.resolver.ResolverConfig;
 import dev.payorch.worker.resolver.StatusResolverJob;
 import java.util.ArrayList;
@@ -55,7 +56,7 @@ class StatusResolverJobIT {
   @Test
   void ghostSuccess_statusSaysSucceeded_capturesWithoutAnyFailover() {
     UUID[] ids = resolving(10, 60);
-    env.gateways.alpha.statusBehaviour = id -> StatusAnswer.SUCCEEDED;
+    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.SUCCEEDED);
     assertThat(job.runOnce()).isEqualTo(1);
     assertThat(env.paymentState(ids[0])).isEqualTo("captured");
     assertThat(env.attemptState(ids[1])).isEqualTo("succeeded");
@@ -67,7 +68,7 @@ class StatusResolverJobIT {
   @Test
   void confirmedNotCharged_404_failsOverToTheNextGatewayAndNeverReChargesTheFirst() {
     UUID[] ids = resolving(10, 60);
-    env.gateways.alpha.statusBehaviour = id -> StatusAnswer.NOT_FOUND;
+    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.NOT_FOUND);
     job.runOnce();
     assertThat(env.attemptState(ids[1])).isEqualTo("failed");
     assertThat(env.gateways.alpha.statusCalls).containsExactly(ids[1]);
@@ -79,7 +80,7 @@ class StatusResolverJobIT {
   @Test
   void aNotFoundThatIsTooFreshIsNotBelieved() {
     UUID[] ids = resolving(1, 60); // attempt is 1s old; the minimum is 5s
-    env.gateways.alpha.statusBehaviour = id -> StatusAnswer.NOT_FOUND;
+    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.NOT_FOUND);
     job.runOnce();
     assertThat(env.paymentState(ids[0])).isEqualTo("resolving");
     assertThat(env.gateways.beta.calls).isEmpty();
@@ -89,7 +90,7 @@ class StatusResolverJobIT {
   void pendingAndAnErroringStatusApiNeverAllowFailover_andTheNextCheckIsBackedOff() {
     for (StatusAnswer a : new StatusAnswer[] {StatusAnswer.PENDING, StatusAnswer.UNAVAILABLE}) {
       UUID[] ids = resolving(30, 60);
-      env.gateways.alpha.statusBehaviour = id -> a;
+      env.gateways.alpha.statusBehaviour = id -> StatusReport.of(a);
       job.runOnce();
       assertThat(env.paymentState(ids[0])).as(a.name()).isEqualTo("resolving");
       assertThat(env.attemptState(ids[1])).isEqualTo("unknown");
@@ -113,7 +114,7 @@ class StatusResolverJobIT {
   @Test
   void hardDeclineFoundByTheResolverEndsThePayment() {
     UUID[] ids = resolving(10, 60);
-    env.gateways.alpha.statusBehaviour = id -> StatusAnswer.DECLINED;
+    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.DECLINED);
     job.runOnce();
     assertThat(env.paymentState(ids[0])).isEqualTo("failed");
     assertThat(env.gateways.beta.calls).isEmpty();
@@ -122,7 +123,7 @@ class StatusResolverJobIT {
   @Test
   void pastTheDeadlineStillUnknown_parksForReview_neverFailsOver() {
     UUID[] ids = resolving(90, -1);
-    env.gateways.alpha.statusBehaviour = id -> StatusAnswer.UNAVAILABLE;
+    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.UNAVAILABLE);
     job.runOnce();
     assertThat(env.paymentState(ids[0])).isEqualTo("needs_review");
     assertThat(env.attemptState(ids[1])).isEqualTo("unknown");
@@ -133,7 +134,7 @@ class StatusResolverJobIT {
   @Test
   void aConclusiveAnswerStillWinsEvenPastTheDeadline() {
     UUID[] ids = resolving(90, -1);
-    env.gateways.alpha.statusBehaviour = id -> StatusAnswer.SUCCEEDED;
+    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.SUCCEEDED);
     job.runOnce();
     assertThat(env.paymentState(ids[0])).isEqualTo("captured");
   }
@@ -144,7 +145,7 @@ class StatusResolverJobIT {
     JDBC.update(
         "update payment_attempts set created_at = now() - interval '10 minutes', next_check_at = now() - interval '1 second' where id = ?",
         ids[1]);
-    env.gateways.alpha.statusBehaviour = id -> StatusAnswer.SUCCEEDED;
+    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.SUCCEEDED);
     job.runOnce();
     assertThat(env.paymentState(ids[0])).isEqualTo("captured");
   }
@@ -155,7 +156,7 @@ class StatusResolverJobIT {
     JDBC.update(
         "update payment_attempts set created_at = now() - interval '10 minutes', next_check_at = now() - interval '1 second' where id = ?",
         ids[1]);
-    env.gateways.alpha.statusBehaviour = id -> StatusAnswer.NOT_FOUND;
+    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.NOT_FOUND);
     job.runOnce();
     assertThat(env.paymentState(ids[0])).isEqualTo("needs_review");
     assertThat(env.gateways.beta.calls).isEmpty();
@@ -175,7 +176,7 @@ class StatusResolverJobIT {
   void fourConcurrentJobsCheckEachAttemptOnce() throws Exception {
     List<UUID[]> all = new ArrayList<>();
     for (int i = 0; i < 12; i++) all.add(resolving(10, 60));
-    env.gateways.alpha.statusBehaviour = id -> StatusAnswer.SUCCEEDED;
+    env.gateways.alpha.statusBehaviour = id -> StatusReport.of(StatusAnswer.SUCCEEDED);
     ExecutorService pool = Executors.newFixedThreadPool(4);
     CountDownLatch go = new CountDownLatch(1);
     List<Future<Integer>> fs = new ArrayList<>();

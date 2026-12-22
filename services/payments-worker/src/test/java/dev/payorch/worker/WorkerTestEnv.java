@@ -34,7 +34,9 @@ final class WorkerTestEnv {
   WorkerTestEnv() {
     // Each test starts clean: leftover due checks from other tests would be picked up by the jobs.
     jdbc.execute(
-        "TRUNCATE payments, payment_attempts, reversals, idempotency_keys, inbound_webhook_events,"
+        // The ledger refuses TRUNCATE, so a superuser test connection switches triggers off for
+        // this.
+        "SET session_replication_role = replica; TRUNCATE payments, payment_attempts, reversals, idempotency_keys, inbound_webhook_events,"
             + " outbox_events CASCADE");
     Set<PaymentMethod> all = Set.of(PaymentMethod.values());
     PriorityRouter router =

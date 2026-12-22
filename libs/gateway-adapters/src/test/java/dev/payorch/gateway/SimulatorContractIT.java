@@ -167,8 +167,9 @@ class SimulatorContractIT {
     patchAlpha("{\"methods\":{\"card\":{\"successRate\":1,\"timeoutProb\":0," + FAST + "}}}");
     UUID ok = UUID.randomUUID();
     client.charge(command(ok));
-    assertThat(client.status(ok)).isEqualTo(dev.payorch.core.StatusAnswer.SUCCEEDED);
-    assertThat(client.status(UUID.randomUUID())).isEqualTo(dev.payorch.core.StatusAnswer.NOT_FOUND);
+    assertThat(client.status(ok).answer()).isEqualTo(dev.payorch.core.StatusAnswer.SUCCEEDED);
+    assertThat(client.status(UUID.randomUUID()).answer())
+        .isEqualTo(dev.payorch.core.StatusAnswer.NOT_FOUND);
 
     patchAlpha(
         "{\"methods\":{\"card\":{\"successRate\":0,\"declineShare\":1,\"timeoutProb\":0,"
@@ -176,7 +177,7 @@ class SimulatorContractIT {
             + "}}}");
     UUID declined = UUID.randomUUID();
     client.charge(command(declined));
-    assertThat(client.status(declined)).isEqualTo(dev.payorch.core.StatusAnswer.DECLINED);
+    assertThat(client.status(declined).answer()).isEqualTo(dev.payorch.core.StatusAnswer.DECLINED);
 
     patchAlpha(
         "{\"methods\":{\"card\":{\"successRate\":0,\"declineShare\":0,\"timeoutProb\":0,"
@@ -184,7 +185,7 @@ class SimulatorContractIT {
             + "}}}");
     UUID failed = UUID.randomUUID();
     client.charge(command(failed));
-    assertThat(client.status(failed)).isEqualTo(dev.payorch.core.StatusAnswer.FAILED);
+    assertThat(client.status(failed).answer()).isEqualTo(dev.payorch.core.StatusAnswer.FAILED);
   }
 
   @Test
@@ -193,9 +194,9 @@ class SimulatorContractIT {
         "{\"timeoutHangMs\":3000,\"methods\":{\"card\":{\"ghostProb\":1,\"timeoutProb\":0,\"successRate\":1}}}");
     UUID id = UUID.randomUUID();
     assertThat(client.charge(command(id))).isInstanceOf(GatewayResult.Unknown.class);
-    assertThat(client.status(id)).isEqualTo(dev.payorch.core.StatusAnswer.SUCCEEDED);
+    assertThat(client.status(id).answer()).isEqualTo(dev.payorch.core.StatusAnswer.SUCCEEDED);
     patchAlpha("{\"methods\":{\"card\":{\"statusApiErrorRate\":1}}}");
-    assertThat(client.status(id)).isEqualTo(dev.payorch.core.StatusAnswer.UNAVAILABLE);
+    assertThat(client.status(id).answer()).isEqualTo(dev.payorch.core.StatusAnswer.UNAVAILABLE);
   }
 
   @Test

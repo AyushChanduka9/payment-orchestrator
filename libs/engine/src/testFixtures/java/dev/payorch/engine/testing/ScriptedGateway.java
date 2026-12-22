@@ -2,6 +2,7 @@ package dev.payorch.engine.testing;
 
 import dev.payorch.core.GatewayResult;
 import dev.payorch.core.StatusAnswer;
+import dev.payorch.core.StatusReport;
 import dev.payorch.gateway.ChargeCommand;
 import dev.payorch.gateway.GatewayClient;
 import dev.payorch.gateway.ReversalCommand;
@@ -27,7 +28,8 @@ public class ScriptedGateway implements GatewayClient {
   public final List<String> reversalCalls = new CopyOnWriteArrayList<>();
   public volatile Function<ChargeCommand, GatewayResult> behaviour =
       c -> new GatewayResult.Success("gw_1", 400);
-  public volatile Function<UUID, StatusAnswer> statusBehaviour = id -> StatusAnswer.UNAVAILABLE;
+  public volatile Function<UUID, StatusReport> statusBehaviour =
+      id -> StatusReport.of(StatusAnswer.UNAVAILABLE);
   public volatile Function<String, ReversalResult> reversalBehaviour =
       kind -> new ReversalResult.Done();
 
@@ -36,7 +38,7 @@ public class ScriptedGateway implements GatewayClient {
     statusCalls.clear();
     reversalCalls.clear();
     behaviour = c -> new GatewayResult.Success("gw_1", 400);
-    statusBehaviour = id -> StatusAnswer.UNAVAILABLE;
+    statusBehaviour = id -> StatusReport.of(StatusAnswer.UNAVAILABLE);
     reversalBehaviour = kind -> new ReversalResult.Done();
   }
 
@@ -52,7 +54,7 @@ public class ScriptedGateway implements GatewayClient {
   }
 
   @Override
-  public StatusAnswer status(UUID attemptId) {
+  public StatusReport status(UUID attemptId) {
     statusCalls.add(attemptId);
     return statusBehaviour.apply(attemptId);
   }

@@ -2,6 +2,7 @@ package dev.payorch.worker.reversal;
 
 import dev.payorch.core.Backoff;
 import dev.payorch.engine.GatewayClients;
+import dev.payorch.engine.Ledger;
 import dev.payorch.engine.OutboxWriter;
 import dev.payorch.gateway.GatewayClient;
 import dev.payorch.gateway.ReversalCommand;
@@ -132,9 +133,17 @@ public class ReversalExecutor {
 
   private void complete(Due d) {
     tx.executeWithoutResult(st -> {
-      jdbc.update(
-          "UPDATE reversals SET state = 'done', completed_at = now(), updated_at = now(), last_error = NULL WHERE id = ?",
-          d.id());
+      int done =
+          jdbc.update(
+              "UPDATE reversals SET state = 'done', completed_at = now(), updated_at = now(),"
+                  + " last_error = NULL WHERE id = ? AND state = 'pending'",
+              d.id());
+      if (done == 0) return; // another worker, retrying after our lease expired, finished it first
+      String currency =
+          jdbc.queryForObject(
+              "SELECT currency FROM payments WHERE id = ?", String.class, d.paymentId());
+      Ledger.lateChargeReversed(
+          jdbc, d.id(), d.paymentId(), d.gateway(), currency, d.amountMinor());
       jdbc.update(
           "UPDATE payment_attempts SET state = 'reversed', updated_at = now() WHERE id = ? AND state = 'succeeded'",
           d.attemptId());

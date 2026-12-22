@@ -149,4 +149,15 @@ class ResponseClassifierTest {
     assertThat(ResponseClassifier.classifyReversal(201, "garbage"))
         .isInstanceOf(ReversalResult.Unknown.class);
   }
+
+  @Test
+  void aConfirmedChargeKeepsItsReferenceAndFee_forTheLedger() {
+    var r =
+        ResponseClassifier.statusReport(
+            200, "{\"status\":\"succeeded\",\"gateway_ref\":\"gw_9\",\"fee_minor\":210}");
+    assertThat(r)
+        .isEqualTo(new dev.payorch.core.StatusReport(StatusAnswer.SUCCEEDED, "gw_9", 210L));
+    assertThat(ResponseClassifier.statusReport(200, "{\"status\":\"succeeded\"}").feeMinor())
+        .isNull();
+  }
 }

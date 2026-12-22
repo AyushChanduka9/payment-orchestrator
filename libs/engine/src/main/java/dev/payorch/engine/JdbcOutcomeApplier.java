@@ -58,7 +58,14 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
     return tx.execute(status -> apply(attemptId, report));
   }
 
-  private record Locked(UUID paymentId, PaymentState state, int version, UUID capturedAttemptId) {}
+  private record Locked(
+      UUID paymentId,
+      PaymentState state,
+      int version,
+      UUID capturedAttemptId,
+      UUID merchantId,
+      long amountMinor,
+      String currency) {}
 
   private ApplyResult apply(UUID attemptId, OutcomeReport report) {
     List<UUID> owner =
@@ -71,13 +78,17 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
 
     Locked payment =
         jdbc.queryForObject(
-            "SELECT id, state, version, captured_attempt_id FROM payments WHERE id = ? FOR UPDATE",
+            "SELECT id, state, version, captured_attempt_id, merchant_id, amount_minor, currency"
+                + " FROM payments WHERE id = ? FOR UPDATE",
             (rs, i) ->
                 new Locked(
                     rs.getObject("id", UUID.class),
                     PaymentState.fromDb(rs.getString("state")),
                     rs.getInt("version"),
-                    rs.getObject("captured_attempt_id", UUID.class)),
+                    rs.getObject("captured_attempt_id", UUID.class),
+                    rs.getObject("merchant_id", UUID.class),
+                    rs.getLong("amount_minor"),
+                    rs.getString("currency")),
             paymentId);
     AttemptState attempt =
         AttemptState.fromDb(
@@ -117,13 +128,14 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
 
     int attemptRows =
         jdbc.update(
-            "UPDATE payment_attempts SET state = ?, gateway_ref = COALESCE(?, gateway_ref),"
+            "UPDATE payment_attempts SET state = ?, gateway_ref = COALESCE(?, gateway_ref), fee_minor = ?,"
                 + " failure_class = ?, failure_code = ?, updated_at = now(),"
                 + " completed_at = CASE WHEN ? THEN now() ELSE completed_at END,"
                 + " next_check_at = CASE WHEN ? THEN now() + make_interval(secs => ?) ELSE NULL END"
                 + " WHERE id = ? AND state = ?",
             a.newAttempt().db(),
             report.gatewayRef(),
+            a.newAttempt() == AttemptState.SUCCEEDED ? report.feeMinor() : null,
             failureClass(a.newAttempt()),
             report.code(),
             settled,
@@ -158,6 +170,15 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
       throw new IllegalStateException(
           "guarded update missed: attempt rows=" + attemptRows + " payment rows=" + paymentRows);
     }
+    if (a.newAttempt() == AttemptState.SUCCEEDED) {
+      Ledger.capture(
+          jdbc,
+          attemptId,
+          payment.paymentId(),
+          gatewayOf(attemptId),
+          payment.merchantId(),
+          money(payment, report));
+    }
     OutboxWriter.writeForState(jdbc, payment.paymentId(), attemptId, a.newPayment());
     return new ApplyResult(ApplyResult.Kind.APPLIED, a.newPayment(), report.source());
   }
@@ -174,21 +195,18 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
       OutcomeReport report,
       OutcomeDecision.LateSuccess late) {
     boolean doubleCharge =
-        payment.state() == PaymentState.CAPTURED
+        (payment.state() == PaymentState.CAPTURED || payment.state() == PaymentState.REFUNDED)
             && payment.capturedAttemptId() != null
             && !payment.capturedAttemptId().equals(attemptId);
     String reason = doubleCharge ? "double_charge" : "late_success";
-    var row =
-        jdbc.queryForMap(
-            "SELECT a.gateway, p.amount_minor FROM payment_attempts a JOIN payments p ON p.id = a.payment_id"
-                + " WHERE a.id = ?",
-            attemptId);
+    String gateway = gatewayOf(attemptId);
 
     int updated =
         jdbc.update(
             "UPDATE payment_attempts SET state = 'succeeded', gateway_ref = COALESCE(?, gateway_ref),"
-                + " updated_at = now(), completed_at = now() WHERE id = ? AND state = ?",
+                + " fee_minor = ?, updated_at = now(), completed_at = now() WHERE id = ? AND state = ?",
             report.gatewayRef(),
+            report.feeMinor(),
             attemptId,
             oldAttempt.db());
     if (updated != 1) {
@@ -201,9 +219,10 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
         reversalId,
         payment.paymentId(),
         attemptId,
-        row.get("gateway"),
+        gateway,
         reason,
-        ((Number) row.get("amount_minor")).longValue());
+        payment.amountMinor());
+    Ledger.lateCharge(jdbc, attemptId, payment.paymentId(), gateway, money(payment, report));
     OutboxWriter.write(
         jdbc,
         payment.paymentId(),
@@ -223,11 +242,22 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
         payment.paymentId(),
         payment.state(),
         attemptId,
-        row.get("gateway"),
+        gateway,
         report.source(),
         late.reason(),
         reversalId);
     return new ApplyResult(ApplyResult.Kind.LATE_SUCCESS, payment.state(), reason);
+  }
+
+  private String gatewayOf(UUID attemptId) {
+    return jdbc.queryForObject(
+        "SELECT gateway FROM payment_attempts WHERE id = ?", String.class, attemptId);
+  }
+
+  /** A gateway that reports no fee is booked as fee 0; reconciliation flags it if that is wrong. */
+  private static Ledger.Money money(Locked payment, OutcomeReport report) {
+    long fee = report.feeMinor() == null ? 0 : report.feeMinor();
+    return new Ledger.Money(payment.amountMinor(), fee, payment.currency());
   }
 
   private static String failureClass(AttemptState s) {

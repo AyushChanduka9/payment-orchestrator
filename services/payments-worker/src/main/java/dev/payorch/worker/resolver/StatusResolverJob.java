@@ -5,7 +5,7 @@ import dev.payorch.core.Backoff;
 import dev.payorch.core.PaymentEvent;
 import dev.payorch.core.PaymentState;
 import dev.payorch.core.ResolverDecision;
-import dev.payorch.core.StatusAnswer;
+import dev.payorch.core.StatusReport;
 import dev.payorch.core.StatusResolver;
 import dev.payorch.engine.ApplyResult;
 import dev.payorch.engine.GatewayClients;
@@ -121,10 +121,10 @@ public class StatusResolverJob {
   }
 
   private void check(Due d) {
-    StatusAnswer answer = gateways.get(d.gateway()).status(d.attemptId());
+    StatusReport report = gateways.get(d.gateway()).status(d.attemptId());
     ResolverDecision decision =
         StatusResolver.decide(
-            answer, d.ageMs(), config.minNotFoundAge().toMillis(), d.pastDeadline());
+            report.answer(), d.ageMs(), config.minNotFoundAge().toMillis(), d.pastDeadline());
     switch (decision) {
       case ResolverDecision.Resolved r -> {
         if (d.parked() && r.outcome() != AttemptOutcome.SUCCEEDED) {
@@ -133,7 +133,10 @@ public class StatusResolverJob {
           return;
         }
         ApplyResult applied =
-            applier.applyAttemptOutcome(d.attemptId(), OutcomeReport.of(r.outcome(), "resolver"));
+            applier.applyAttemptOutcome(
+                d.attemptId(),
+                new OutcomeReport(
+                    r.outcome(), report.gatewayRef(), report.feeMinor(), null, "resolver"));
         log.info(
             "attempt {} resolved as {} via status API: {}",
             d.attemptId(),

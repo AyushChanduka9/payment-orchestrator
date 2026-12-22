@@ -3,6 +3,7 @@ package dev.payorch.gateway;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.payorch.core.GatewayResult;
 import dev.payorch.core.StatusAnswer;
+import dev.payorch.core.StatusReport;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -73,15 +74,15 @@ public final class SimulatedGatewayClient implements GatewayClient {
   }
 
   @Override
-  public StatusAnswer status(UUID attemptId) {
+  public StatusReport status(UUID attemptId) {
     try {
       Raw raw =
           http.get()
               .uri("/charges/{id}", attemptId.toString())
               .exchange((rq, rs) -> new Raw(rs.getStatusCode().value(), read(rs)), false);
-      return ResponseClassifier.classifyStatus(raw.status(), raw.body());
+      return ResponseClassifier.statusReport(raw.status(), raw.body());
     } catch (Exception e) {
-      return StatusAnswer.UNAVAILABLE;
+      return StatusReport.of(StatusAnswer.UNAVAILABLE);
     }
   }
 

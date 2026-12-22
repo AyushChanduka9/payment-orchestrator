@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.payorch.core.GatewayResult;
 import dev.payorch.core.GatewayResult.Failed;
 import dev.payorch.core.StatusAnswer;
+import dev.payorch.core.StatusReport;
 
 /**
  * Turns an HTTP status and body into a {@link GatewayResult}.
@@ -47,6 +48,17 @@ public final class ResponseClassifier {
     }
     if (status == 404 && s.equals("not_found")) return StatusAnswer.NOT_FOUND;
     return StatusAnswer.UNAVAILABLE;
+  }
+
+  /** {@link #classifyStatus} plus the gateway reference and fee, which the ledger needs. */
+  public static StatusReport statusReport(int status, String body) {
+    StatusAnswer answer = classifyStatus(status, body);
+    if (answer != StatusAnswer.SUCCEEDED) return StatusReport.of(answer);
+    JsonNode json = parse(body);
+    return new StatusReport(
+        answer,
+        text(json, "gateway_ref", null),
+        json.path("fee_minor").isIntegralNumber() ? json.get("fee_minor").asLong() : null);
   }
 
   /** Maps a refund or void response. */

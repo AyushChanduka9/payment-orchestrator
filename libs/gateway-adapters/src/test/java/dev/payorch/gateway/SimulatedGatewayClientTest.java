@@ -146,13 +146,13 @@ class SimulatedGatewayClientTest {
     UUID id = UUID.randomUUID();
     wm.stubFor(
         get("/gateways/alpha/charges/" + id).willReturn(okJson("{\"status\":\"succeeded\"}")));
-    assertThat(client.status(id)).isEqualTo(dev.payorch.core.StatusAnswer.SUCCEEDED);
+    assertThat(client.status(id).answer()).isEqualTo(dev.payorch.core.StatusAnswer.SUCCEEDED);
     UUID other = UUID.randomUUID();
     wm.stubFor(
         get("/gateways/alpha/charges/" + other)
             .willReturn(
                 aResponse().withStatus(404).withBody("{\"id\":\"x\",\"status\":\"not_found\"}")));
-    assertThat(client.status(other)).isEqualTo(dev.payorch.core.StatusAnswer.NOT_FOUND);
+    assertThat(client.status(other).answer()).isEqualTo(dev.payorch.core.StatusAnswer.NOT_FOUND);
   }
 
   @Test
@@ -165,12 +165,12 @@ class SimulatedGatewayClientTest {
                     .withStatus(200)
                     .withFixedDelay(2000)
                     .withBody("{\"status\":\"failed\"}")));
-    assertThat(client.status(id)).isEqualTo(dev.payorch.core.StatusAnswer.UNAVAILABLE);
+    assertThat(client.status(id).answer()).isEqualTo(dev.payorch.core.StatusAnswer.UNAVAILABLE);
     UUID id2 = UUID.randomUUID();
     wm.stubFor(
         get("/gateways/alpha/charges/" + id2)
             .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
-    assertThat(client.status(id2)).isEqualTo(dev.payorch.core.StatusAnswer.UNAVAILABLE);
+    assertThat(client.status(id2).answer()).isEqualTo(dev.payorch.core.StatusAnswer.UNAVAILABLE);
   }
 
   @Test
