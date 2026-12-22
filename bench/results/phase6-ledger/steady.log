@@ -1,0 +1,40 @@
+== steady (seed 42)
+
+> simulator@0.1.0 drive C:\Users\ayush\Desktop\resume projects\Backend+Cloud\payment_orchestration\simulator
+> tsx src/drive-cli.ts "steady" "--seed" "42" "--out" "../bench/results/phase6-ledger/steady.json"
+
+  from  payments    alpha    beta   gamma  captured
+    0s      621    95.0%    1.6%    3.4%     97.9%
+   30s      579    93.6%    3.1%    3.3%     97.8%
+   60s      601    90.7%    7.2%    2.2%     96.8%
+   90s      619    90.5%    7.6%    1.9%     96.3%
+  120s      628    93.5%    3.3%    3.2%     98.7%
+  150s      631    94.9%    1.6%    3.5%     97.6%
+  180s      624    94.9%    0.8%    4.3%     97.8%
+  210s      636    95.1%    2.4%    2.5%     97.3%
+  240s      563    88.5%    8.5%    3.0%     95.9%
+  270s      612    89.2%    8.5%    2.3%     98.0%
+{
+  "scenario": "steady",
+  "version": 1,
+  "seed": 42,
+  "payments": 6114,
+  "errors": 0,
+  "refunds": 108,
+  "states": {
+    "captured": 5957,
+    "failed": 157
+  },
+  "routingLatencyP99AtMostMs": 10
+}
+  PASS nothing left in flight
+  counts: ledger lines=36174, payments captured=5957, payments failed=157, refunds succeeded=108
+  PASS the ledger check finds no violation
+  PASS each gateway owes what the ground truth says
+  PASS nobody stays charged twice
+  PASS honest reports reconcile without differences
+  injected 15 mistakes
+  PASS exactly the injected mistakes are found, each with its type
+  PASS there was something to find
+  PASS honest reports close every exception
+failures: 0

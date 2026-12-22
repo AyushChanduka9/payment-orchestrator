@@ -1,0 +1,115 @@
+{
+  "scenario": "cost-tradeoff",
+  "version": 1,
+  "seed": 42,
+  "payments": 5961,
+  "errors": 0,
+  "refunds": 95,
+  "states": {
+    "captured": 5868,
+    "failed": 93
+  },
+  "routingLatencyP99AtMostMs": 5,
+  "windows": [
+    {
+      "fromSec": 0,
+      "payments": 596,
+      "share": {
+        "alpha": 0.9496644295302014,
+        "beta": 0.025167785234899327,
+        "gamma": 0.025167785234899327
+      },
+      "capturedRate": 0.9815436241610739
+    },
+    {
+      "fromSec": 30,
+      "payments": 601,
+      "share": {
+        "alpha": 0.9500831946755408,
+        "beta": 0.0066555740432612314,
+        "gamma": 0.04326123128119801
+      },
+      "capturedRate": 0.9816971713810316
+    },
+    {
+      "fromSec": 60,
+      "payments": 587,
+      "share": {
+        "alpha": 0.948892674616695,
+        "beta": 0.017035775127768313,
+        "gamma": 0.034071550255536626
+      },
+      "capturedRate": 0.9914821124361158
+    },
+    {
+      "fromSec": 90,
+      "payments": 611,
+      "share": {
+        "alpha": 0.9509001636661211,
+        "beta": 0.027823240589198037,
+        "gamma": 0.02127659574468085
+      },
+      "capturedRate": 0.9754500818330606
+    },
+    {
+      "fromSec": 120,
+      "payments": 577,
+      "share": {
+        "alpha": 0.949740034662045,
+        "beta": 0.019064124783362217,
+        "gamma": 0.03119584055459272
+      },
+      "capturedRate": 0.9896013864818024
+    },
+    {
+      "fromSec": 150,
+      "payments": 564,
+      "share": {
+        "alpha": 0.950354609929078,
+        "beta": 0.026595744680851064,
+        "gamma": 0.02304964539007092
+      },
+      "capturedRate": 0.9875886524822695
+    },
+    {
+      "fromSec": 180,
+      "payments": 635,
+      "share": {
+        "alpha": 0.9496062992125984,
+        "beta": 0.050393700787401574,
+        "gamma": 0
+      },
+      "capturedRate": 0.9874015748031496
+    },
+    {
+      "fromSec": 210,
+      "payments": 597,
+      "share": {
+        "alpha": 0.949748743718593,
+        "beta": 0.04522613065326633,
+        "gamma": 0.005025125628140704
+      },
+      "capturedRate": 0.983249581239531
+    },
+    {
+      "fromSec": 240,
+      "payments": 592,
+      "share": {
+        "alpha": 0.9510135135135135,
+        "beta": 0.033783783783783786,
+        "gamma": 0.015202702702702704
+      },
+      "capturedRate": 0.9797297297297297
+    },
+    {
+      "fromSec": 270,
+      "payments": 601,
+      "share": {
+        "alpha": 0.9500831946755408,
+        "beta": 0.021630615640599003,
+        "gamma": 0.028286189683860232
+      },
+      "capturedRate": 0.9866888519134775
+    }
+  ]
+}

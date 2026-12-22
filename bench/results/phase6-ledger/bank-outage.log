@@ -1,0 +1,50 @@
+== bank-outage (seed 42)
+
+> simulator@0.1.0 drive C:\Users\ayush\Desktop\resume projects\Backend+Cloud\payment_orchestration\simulator
+> tsx src/drive-cli.ts "bank-outage" "--seed" "42" "--out" "../bench/results/phase6-ledger/bank-outage.json"
+
+  from  payments    alpha    beta   gamma  captured
+    0s      621    95.0%    1.4%    3.5%     98.2%
+   30s      579    93.4%    0.2%    6.4%     98.1%
+   60s      601    90.2%    5.0%    4.8%     96.3%
+   90s      619    91.3%    4.8%    3.9%     96.3%
+  120s      628    88.7%    6.2%    5.1%     98.4%
+  150s      631    95.9%    1.7%    2.4%     91.0%
+  180s      624    90.4%    4.5%    5.1%     89.7%
+  210s      636    89.8%    7.1%    3.1%     90.4%
+  240s      563    95.9%    2.8%    1.2%     85.4%
+  270s      612    91.8%    2.3%    5.9%     91.8%
+  300s      597    89.1%    8.0%    2.8%     89.6%
+  330s      611    93.9%    3.8%    2.3%     89.9%
+  360s      607    92.3%    5.4%    2.3%     90.0%
+  390s      580    89.1%    5.7%    5.2%     88.6%
+  420s      602    95.2%    3.2%    1.7%     90.9%
+  450s      637    87.4%    7.5%    5.0%     97.5%
+  480s      622    86.3%   11.7%    1.9%     97.1%
+  510s      585    93.0%    3.4%    3.6%     97.8%
+  540s      571    94.9%    1.9%    3.2%     97.7%
+  570s      626    94.2%    2.7%    3.0%     97.1%
+{
+  "scenario": "bank-outage",
+  "version": 1,
+  "seed": 42,
+  "payments": 12152,
+  "errors": 0,
+  "refunds": 217,
+  "states": {
+    "captured": 11377,
+    "failed": 775
+  },
+  "routingLatencyP99AtMostMs": 5
+}
+  PASS nothing left in flight
+  counts: ledger lines=69130, payments captured=11377, payments failed=775, refunds succeeded=217
+  PASS the ledger check finds no violation
+  PASS each gateway owes what the ground truth says
+  PASS nobody stays charged twice
+  PASS honest reports reconcile without differences
+  injected 15 mistakes
+  PASS exactly the injected mistakes are found, each with its type
+  PASS there was something to find
+  PASS honest reports close every exception
+failures: 0

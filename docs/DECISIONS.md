@@ -276,6 +276,7 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 
 ### D-053: One scenario at a time, and what running three stacks at once showed
 - `scripts/ledger-scenarios.sh` runs the six scenarios one after another on one throwaway stack.
+- **Result (seed 42, commit 8b5cc7d):** 58,701 payments and 1,071 refunds, 0 request errors, the books correct after every scenario, and all 15 injected report mistakes caught each time. Raw output: `bench/results/phase6-ledger/`. The run is in two parts because Docker Desktop restarted during flapping, which was then run again from the start.
 - **First attempt:** three stacks side by side, to save time. The books were right in all six scenarios, but about 10% of requests got no answer within 30 s, all in the first 100 s of a run. I first blamed cold JVMs; warming them up did not help, so that was wrong.
 - **Measured cause:** three Postgres instances flushing to one laptop disk made commits slow. A database connection was held for 21 ms on average instead of 3 ms, and more than 1,000 requests queued for the API's 10 connections. One stack alone at the same traffic: nobody waiting, 9% of the pool's capacity used.
 - **Known weakness, not fixed here:** when the database is slow, the API accepts every request (virtual threads cost nothing) and lets it wait up to 30 s per connection. It should refuse early with a 503. No money goes wrong, because the sweeper finishes such payments and a retry with the same key finds them. To be decided with the load tests (Phase 9).

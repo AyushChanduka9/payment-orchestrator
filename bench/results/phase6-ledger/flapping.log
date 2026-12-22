@@ -1,0 +1,50 @@
+== flapping (seed 42)
+
+> simulator@0.1.0 drive C:\Users\ayush\Desktop\resume projects\Backend+Cloud\payment_orchestration\simulator
+> tsx src/drive-cli.ts "flapping" "--seed" "42" "--out" "../bench/results/phase6-ledger/flapping.json"
+
+  from  payments    alpha    beta   gamma  captured
+    0s      621    94.8%    2.7%    2.4%     98.1%
+   30s      579    95.0%    1.7%    3.3%     98.1%
+   60s      601    93.0%    1.0%    6.0%     96.0%
+   90s      619    94.5%    1.6%    3.9%     96.3%
+  120s      628    95.1%    0.6%    4.3%     98.9%
+  150s      631    95.1%    1.1%    3.8%     97.5%
+  180s      624    94.9%    0.8%    4.3%     97.6%
+  210s      636    95.1%    0.0%    4.9%     97.6%
+  240s      563    90.4%    3.4%    6.2%     96.1%
+  270s      612    92.6%    2.8%    4.6%     97.7%
+  300s      597    92.6%    1.3%    6.0%     97.2%
+  330s      611    94.1%    1.0%    4.9%     96.4%
+  360s      607    87.3%    4.6%    8.1%     98.5%
+  390s      580    92.6%    2.4%    5.0%     96.7%
+  420s      602    95.0%    1.7%    3.3%     95.7%
+  450s      637    95.0%    1.1%    3.9%     96.4%
+  480s      622    88.9%    1.3%    9.8%     97.1%
+  510s      585    85.5%    0.3%   14.2%     97.3%
+  540s      571    93.9%    1.4%    4.7%     97.0%
+  570s      626    95.0%    0.5%    4.5%     96.6%
+{
+  "scenario": "flapping",
+  "version": 1,
+  "seed": 42,
+  "payments": 12152,
+  "errors": 0,
+  "refunds": 226,
+  "states": {
+    "captured": 11805,
+    "failed": 347
+  },
+  "routingLatencyP99AtMostMs": 10
+}
+  PASS nothing left in flight
+  counts: ledger lines=71734, payments captured=11805, payments failed=347, refunds succeeded=226
+  PASS the ledger check finds no violation
+  PASS each gateway owes what the ground truth says
+  PASS nobody stays charged twice
+  PASS honest reports reconcile without differences
+  injected 15 mistakes
+  PASS exactly the injected mistakes are found, each with its type
+  PASS there was something to find
+  PASS honest reports close every exception
+failures: 0
