@@ -1,5 +1,7 @@
 package dev.payorch.api;
 
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
 import dev.payorch.api.admin.PaymentExplorer;
 import dev.payorch.api.admin.RoutingAdmin;
 import dev.payorch.api.auth.AdminKeyFilter;
@@ -7,6 +9,7 @@ import dev.payorch.api.auth.ApiKeyFilter;
 import dev.payorch.api.idempotency.IdempotencyRepository;
 import dev.payorch.api.payment.PaymentService;
 import dev.payorch.api.payment.RefundService;
+import dev.payorch.api.web.OverloadFilter;
 import dev.payorch.api.webhook.WebhookService;
 import dev.payorch.engine.EngineMetrics;
 import dev.payorch.engine.GatewayClients;
@@ -20,9 +23,11 @@ import dev.payorch.routing.BreakerGatewayHealth;
 import dev.payorch.routing.Router;
 import dev.payorch.routing.RoutingStats;
 import dev.payorch.routing.RoutingStrategy;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntSupplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -39,6 +44,24 @@ class AppConfig {
   FilterRegistrationBean<ApiKeyFilter> apiKeyFilter(JdbcTemplate jdbc) {
     FilterRegistrationBean<ApiKeyFilter> reg = new FilterRegistrationBean<>(new ApiKeyFilter(jdbc));
     reg.addUrlPatterns("/v1/*");
+    return reg;
+  }
+
+  /** Before the API-key check, which needs the database itself. */
+  @Bean
+  FilterRegistrationBean<OverloadFilter> overloadFilter(
+      HikariDataSource pool,
+      MeterRegistry registry,
+      @Value("${payorch.overload.max-waiting-for-db:100}") int limit) {
+    IntSupplier waiting =
+        () -> {
+          HikariPoolMXBean stats = pool.getHikariPoolMXBean(); // null until the first connection
+          return stats == null ? 0 : stats.getThreadsAwaitingConnection();
+        };
+    FilterRegistrationBean<OverloadFilter> reg =
+        new FilterRegistrationBean<>(new OverloadFilter(waiting, limit, registry));
+    reg.addUrlPatterns("/v1/payments", "/v1/payments/*");
+    reg.setOrder(0);
     return reg;
   }
 
