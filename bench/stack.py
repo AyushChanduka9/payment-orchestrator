@@ -50,7 +50,7 @@ class Stack:
         self.compose("up", "-d", "--wait", *services)
 
     def down(self):
-        self.compose("down", "-v", check=False)
+        self.compose("--profile", "*", "down", "-v", check=False)  # Tempo too, if it was started
 
     def sql(self, q):
         out = self.compose("exec", "-T", "postgres", "psql", "-U", "payorch", "-d", "payorch", "-AtF", "|", "-v", "ON_ERROR_STOP=1", stdin=q)
