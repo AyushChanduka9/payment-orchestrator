@@ -63,6 +63,8 @@ class PaymentsApiIT {
     r.add("spring.datasource.url", POSTGRES::getJdbcUrl);
     r.add("spring.datasource.username", POSTGRES::getUsername);
     r.add("spring.datasource.password", POSTGRES::getPassword);
+    // No Redis on purpose: routing falls back to static priority, so alpha is always first.
+    r.add("spring.data.redis.port", () -> "1");
     r.add("spring.flyway.enabled", () -> "false"); // PostgresTestBase migrates once
     r.add("payorch.idempotency.lease", () -> "30s");
   }

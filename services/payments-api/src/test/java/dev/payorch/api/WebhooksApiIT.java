@@ -65,6 +65,8 @@ class WebhooksApiIT {
     r.add("spring.datasource.url", POSTGRES::getJdbcUrl);
     r.add("spring.datasource.username", POSTGRES::getUsername);
     r.add("spring.datasource.password", POSTGRES::getPassword);
+    // No Redis on purpose: routing falls back to static priority, so alpha is always first.
+    r.add("spring.data.redis.port", () -> "1");
     r.add("spring.flyway.enabled", () -> "false");
   }
 

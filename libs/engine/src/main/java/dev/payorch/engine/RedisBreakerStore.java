@@ -2,6 +2,9 @@ package dev.payorch.engine;
 
 import dev.payorch.routing.BreakerStore;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongSupplier;
@@ -64,13 +67,32 @@ public final class RedisBreakerStore implements BreakerStore {
     if (paused()) return null;
     try {
       String raw = redis.opsForValue().get(stateKey(key));
-      if (raw == null) return null;
-      String[] p = raw.split("\\|");
-      return new Snapshot(State.valueOf(p[0]), Long.parseLong(p[1]), Integer.parseInt(p[2]));
+      return raw == null ? null : parse(raw);
     } catch (RuntimeException e) {
       degraded("load", e);
       return null;
     }
+  }
+
+  @Override
+  public Map<String, Snapshot> loadAll(List<String> keys) {
+    if (paused()) return Map.of();
+    try {
+      List<String> raw = redis.opsForValue().multiGet(keys.stream().map(k -> stateKey(k)).toList());
+      Map<String, Snapshot> out = new HashMap<>();
+      for (int i = 0; raw != null && i < raw.size(); i++) {
+        if (raw.get(i) != null) out.put(keys.get(i), parse(raw.get(i)));
+      }
+      return out;
+    } catch (RuntimeException e) {
+      degraded("loadAll", e);
+      return Map.of();
+    }
+  }
+
+  private static Snapshot parse(String raw) {
+    String[] p = raw.split("\\|");
+    return new Snapshot(State.valueOf(p[0]), Long.parseLong(p[1]), Integer.parseInt(p[2]));
   }
 
   @Override

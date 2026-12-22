@@ -1,20 +1,17 @@
 package dev.payorch.worker;
 
-import dev.payorch.core.PaymentMethod;
 import dev.payorch.engine.GatewayClients;
 import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
-import dev.payorch.engine.RedisBreakerStore;
+import dev.payorch.engine.RoutingConfiguration;
 import dev.payorch.gateway.SimulatedGatewayClient;
 import dev.payorch.queue.Queue;
 import dev.payorch.queue.RedisStreamQueue;
-import dev.payorch.routing.BreakerConfig;
 import dev.payorch.routing.BreakerGatewayHealth;
-import dev.payorch.routing.CircuitBreaker;
-import dev.payorch.routing.GatewayProfile;
-import dev.payorch.routing.PriorityRouter;
+import dev.payorch.routing.Router;
+import dev.payorch.routing.RoutingStats;
 import dev.payorch.worker.outbox.OutboxPublisher;
 import dev.payorch.worker.outbox.OutboxScheduler;
 import dev.payorch.worker.resolver.ResolverConfig;
@@ -26,10 +23,10 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -37,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Configuration
 @EnableScheduling
+@Import(RoutingConfiguration.class)
 class WorkerConfig {
 
   @Bean
@@ -86,35 +84,17 @@ class WorkerConfig {
     return new GatewayClients(clients);
   }
 
-  /** Breaker state lives in Redis (shared by every instance) and fails open if Redis is down. */
-  @Bean
-  BreakerGatewayHealth gatewayHealth(StringRedisTemplate redis) {
-    return new BreakerGatewayHealth(
-        new CircuitBreaker(
-            new RedisBreakerStore(redis),
-            BreakerConfig.defaults(),
-            System::currentTimeMillis,
-            new java.util.Random()));
-  }
-
   @Bean
   PaymentDriver paymentDriver(
       TransactionTemplate tx,
       PaymentRepository payments,
       OutcomeApplier applier,
+      Router router,
       GatewayClients gateways,
-      BreakerGatewayHealth health) {
-    Set<PaymentMethod> all = Set.of(PaymentMethod.values());
-    Set<String> inr = Set.of("INR");
-    PriorityRouter router =
-        new PriorityRouter(
-            List.of(
-                new GatewayProfile("alpha", all, inr),
-                new GatewayProfile("beta", all, inr),
-                new GatewayProfile("gamma", all, inr)),
-            health);
+      BreakerGatewayHealth health,
+      RoutingStats stats) {
     return new PaymentDriver(
-        tx, payments, applier, router, gateways, health, 3, System::currentTimeMillis);
+        tx, payments, applier, router, gateways, health, stats, 3, System::currentTimeMillis);
   }
 
   @Bean

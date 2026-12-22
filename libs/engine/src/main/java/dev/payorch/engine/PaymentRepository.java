@@ -1,10 +1,14 @@
 package dev.payorch.engine;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import dev.payorch.core.PaymentEvent;
 import dev.payorch.core.PaymentMethod;
 import dev.payorch.core.PaymentState;
 import dev.payorch.core.StateMachine;
 import dev.payorch.core.UuidV7Generator;
+import dev.payorch.routing.RoutingDecision;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +32,9 @@ public class PaymentRepository {
       int version) {}
 
   public record AttemptRow(UUID id, String gateway, int attemptNo, String state) {}
+
+  private static final ObjectMapper JSON =
+      new ObjectMapper().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
 
   private final JdbcTemplate jdbc;
 
@@ -56,14 +63,13 @@ public class PaymentRepository {
         r.method(),
         r.instrument(),
         r.customerRef(),
-        metadataJson(r.metadata()));
+        json(r.metadata() == null ? Map.of() : r.metadata()));
   }
 
-  private static String metadataJson(Map<String, String> m) {
+  private static String json(Object o) {
     try {
-      return new com.fasterxml.jackson.databind.ObjectMapper()
-          .writeValueAsString(m == null ? Map.of() : m);
-    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+      return JSON.writeValueAsString(o);
+    } catch (JsonProcessingException e) {
       throw new IllegalStateException(e);
     }
   }
@@ -137,8 +143,11 @@ public class PaymentRepository {
     return rows == 1;
   }
 
-  /** Inserts the next attempt as 'pending' and moves the payment routing -> attempt_pending. */
-  public UUID startAttempt(PaymentRow routing, String gateway) {
+  /**
+   * Inserts the next attempt as 'pending' with the decision behind it, and moves the payment
+   * routing -> attempt_pending. One transaction, so no attempt exists without its explanation.
+   */
+  public UUID startAttempt(PaymentRow routing, RoutingDecision decision) {
     UUID attemptId = UuidV7Generator.generate();
     int no = attempts(routing.id()).size() + 1;
     jdbc.update(
@@ -146,12 +155,50 @@ public class PaymentRepository {
             + " VALUES (?,?,?,?,'pending', now(), now())",
         attemptId,
         routing.id(),
-        gateway,
+        decision.chosen(),
         no);
+    jdbc.update(
+        "INSERT INTO routing_decisions (attempt_id, strategy, gateway, reason, exploration,"
+            + " stats_available, candidates, created_at) VALUES (?,?,?,?,?,?,?::jsonb, now())",
+        attemptId,
+        decision.strategy().db(),
+        decision.chosen(),
+        decision.reason(),
+        decision.exploration(),
+        decision.statsAvailable(),
+        json(decision.candidates()));
     if (!transition(routing, PaymentEvent.GATEWAY_CHOSEN, null)) {
       throw new IllegalStateException("payment moved while choosing a gateway: " + routing.id());
     }
     return attemptId;
+  }
+
+  /** Why each attempt went where it did, in attempt order, JSON-ready. */
+  public List<Map<String, Object>> decisions(UUID paymentId) {
+    return jdbc.query(
+        "SELECT a.id, a.attempt_no, a.state, d.strategy, d.gateway, d.reason, d.exploration,"
+            + " d.stats_available, d.candidates, d.created_at"
+            + " FROM routing_decisions d JOIN payment_attempts a ON a.id = d.attempt_id"
+            + " WHERE a.payment_id = ? ORDER BY a.attempt_no",
+        (rs, i) -> {
+          Map<String, Object> m = new LinkedHashMap<>();
+          m.put("attempt_id", rs.getObject("id", UUID.class).toString());
+          m.put("attempt_no", rs.getInt("attempt_no"));
+          m.put("attempt_state", rs.getString("state"));
+          m.put("gateway", rs.getString("gateway"));
+          m.put("strategy", rs.getString("strategy"));
+          m.put("reason", rs.getString("reason"));
+          m.put("exploration", rs.getBoolean("exploration"));
+          m.put("stats_available", rs.getBoolean("stats_available"));
+          try {
+            m.put("candidates", JSON.readTree(rs.getString("candidates")));
+          } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+          }
+          m.put("decided_at", rs.getTimestamp("created_at").toInstant().toString());
+          return m;
+        },
+        paymentId);
   }
 
   /** The JSON-ready view of a payment and its attempt timeline. */

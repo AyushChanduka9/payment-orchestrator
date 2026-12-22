@@ -16,6 +16,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -68,16 +69,30 @@ public class PaymentsController {
 
   @GetMapping("/v1/payments/{id}")
   ResponseEntity<String> get(HttpServletRequest http, @PathVariable String id) {
-    UUID merchant = (UUID) http.getAttribute(ApiKeyFilter.MERCHANT_ATTRIBUTE);
-    UUID paymentId;
+    return found(service.read(merchant(http), paymentId(id)));
+  }
+
+  /** Explains the routing: every candidate, its numbers, and why the winner won, per attempt. */
+  @GetMapping("/v1/payments/{id}/decision")
+  ResponseEntity<String> decision(HttpServletRequest http, @PathVariable String id) {
+    return found(service.decisions(merchant(http), paymentId(id)));
+  }
+
+  private static UUID merchant(HttpServletRequest http) {
+    return (UUID) http.getAttribute(ApiKeyFilter.MERCHANT_ATTRIBUTE);
+  }
+
+  private static UUID paymentId(String id) {
     try {
-      paymentId = UUID.fromString(id);
+      return UUID.fromString(id);
     } catch (IllegalArgumentException e) {
       throw new ApiException(404, "not_found", "no such payment");
     }
-    return service
-        .read(merchant, paymentId)
-        .map(body -> ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body))
+  }
+
+  /** Another merchant's payment looks exactly like one that does not exist. */
+  private static ResponseEntity<String> found(Optional<String> body) {
+    return body.map(b -> ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(b))
         .orElseThrow(() -> new ApiException(404, "not_found", "no such payment"));
   }
 

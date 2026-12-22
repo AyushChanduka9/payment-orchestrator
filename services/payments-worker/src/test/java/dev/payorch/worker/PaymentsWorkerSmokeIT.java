@@ -36,6 +36,8 @@ class PaymentsWorkerSmokeIT {
 
   @DynamicPropertySource
   static void connections(DynamicPropertyRegistry registry) {
+    // The container stops before the context does: do not wait 30 s for it at shutdown.
+    registry.add("spring.datasource.hikari.connection-timeout", () -> "3000");
     registry.add("spring.datasource.url", postgres::getJdbcUrl);
     registry.add("spring.datasource.username", postgres::getUsername);
     registry.add("spring.datasource.password", postgres::getPassword);

@@ -9,10 +9,12 @@ import dev.payorch.core.PaymentEvent;
 import dev.payorch.engine.PaymentRepository.PaymentRow;
 import dev.payorch.gateway.ChargeCommand;
 import dev.payorch.observability.LogContext;
+import dev.payorch.routing.BankBuckets;
 import dev.payorch.routing.GatewayHealth;
 import dev.payorch.routing.Router;
+import dev.payorch.routing.RoutingDecision;
 import dev.payorch.routing.RoutingRequest;
-import java.util.Optional;
+import dev.payorch.routing.RoutingStats;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
@@ -38,6 +40,7 @@ public class PaymentDriver {
   private final Router router;
   private final GatewayClients gateways;
   private final GatewayHealth health;
+  private final RoutingStats stats;
   private final int maxAttempts;
   private final LongSupplier clock;
 
@@ -48,6 +51,7 @@ public class PaymentDriver {
       Router router,
       GatewayClients gateways,
       GatewayHealth health,
+      RoutingStats stats,
       int maxAttempts,
       LongSupplier clock) {
     this.tx = tx;
@@ -56,6 +60,7 @@ public class PaymentDriver {
     this.router = router;
     this.gateways = gateways;
     this.health = health;
+    this.stats = stats;
     this.maxAttempts = maxAttempts;
     this.clock = clock;
   }
@@ -99,22 +104,29 @@ public class PaymentDriver {
 
   private void route(PaymentRow p) {
     int attemptsSoFar = payments.attempts(p.id()).size();
-    Optional<String> gateway =
+    RoutingDecision decision =
         attemptsSoFar >= maxAttempts
-            ? Optional.empty()
-            : router.choose(
+            ? null
+            : router.decide(
                 new RoutingRequest(
-                    p.method(), p.currency(), p.amountMinor(), payments.triedGateways(p.id())));
-    if (gateway.isEmpty()) {
+                    p.method(),
+                    p.currency(),
+                    p.amountMinor(),
+                    p.instrument(),
+                    payments.triedGateways(p.id())));
+    if (decision == null || decision.gateway().isEmpty()) {
+      if (decision != null)
+        log.warn("no eligible gateway for {}: {}", p.id(), decision.candidates());
       tx.executeWithoutResult(
           s -> payments.transition(p, PaymentEvent.NO_GATEWAY_LEFT, "no_gateway_available"));
       return;
     }
-    UUID attemptId = tx.execute(s -> payments.startAttempt(p, gateway.get()));
+    UUID attemptId = tx.execute(s -> payments.startAttempt(p, decision));
+    String gateway = decision.chosen();
     try (LogContext ignored = LogContext.forAttempt(p.id(), attemptId)) {
       GatewayResult result =
           gateways
-              .get(gateway.get())
+              .get(gateway)
               .charge(
                   new ChargeCommand(
                       attemptId,
@@ -123,14 +135,22 @@ public class PaymentDriver {
                       p.instrument(),
                       p.customerRef()));
       FailureAction action = FailureClassifier.classify(result);
-      health.record(gateway.get(), p.method(), isGatewayFault(result));
+      health.record(gateway, p.method(), isGatewayFault(result));
+      if (!(result instanceof GatewayResult.Declined)) {
+        // A hard decline is the customer's problem, so routing must not learn from it.
+        stats.record(
+            gateway,
+            p.method(),
+            BankBuckets.of(p.method(), p.instrument()),
+            !isGatewayFault(result));
+      }
       if (action == FailureAction.FAILOVER_AND_DISABLE) {
         log.error(
             "gateway {} rejected {} as a config error ({}); taking it out of rotation",
-            gateway.get(),
+            gateway,
             p.method(),
             result);
-        health.trip(gateway.get(), p.method());
+        health.trip(gateway, p.method());
       }
       applier.applyAttemptOutcome(attemptId, report(result));
     }

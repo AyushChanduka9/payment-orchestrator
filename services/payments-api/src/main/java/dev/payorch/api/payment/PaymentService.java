@@ -149,6 +149,20 @@ public class PaymentService {
         .map(PaymentService::toJson);
   }
 
+  /** Why each attempt of this payment went to its gateway. */
+  public Optional<String> decisions(UUID merchantId, UUID paymentId) {
+    return payments
+        .find(paymentId)
+        .filter(p -> p.merchantId().equals(merchantId))
+        .map(p ->
+            toJson(
+                Map.of(
+                    "payment_id",
+                    paymentId.toString(),
+                    "decisions",
+                    payments.decisions(paymentId))));
+  }
+
   private static String toJson(Object o) {
     try {
       return JSON.writeValueAsString(o);

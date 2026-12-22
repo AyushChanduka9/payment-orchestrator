@@ -267,4 +267,37 @@ class MigrationConstraintsIT {
     assertThat(row.get("next_check_at")).isNull();
     assertThat(((Number) row.get("check_count")).intValue()).isZero();
   }
+
+  // ---- V4: routing ----
+
+  private static final String DECISION_SQL =
+      "INSERT INTO routing_decisions (attempt_id, strategy, gateway, reason, exploration,"
+          + " stats_available, candidates, created_at)"
+          + " VALUES (?, ?, 'alpha', 'why', false, true, ?::jsonb, now())";
+
+  @Test
+  void everyAttemptHasAtMostOneWellFormedDecision() {
+    UUID a = succeededAttempt();
+    assertThatThrownBy(() -> jdbc.update(DECISION_SQL, a, "coin_flip", "[]"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> jdbc.update(DECISION_SQL, a, "static", "{}"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> jdbc.update(DECISION_SQL, UUID.randomUUID(), "static", "[]"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    jdbc.update(DECISION_SQL, a, "static", "[]");
+    assertThatThrownBy(() -> jdbc.update(DECISION_SQL, a, "static", "[]"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void gatewayConfigsCoverEveryMethodAndRejectAmbiguousPriorityOrNegativeFees() {
+    assertThat(jdbc.queryForObject("select count(*) from gateway_configs", Integer.class))
+        .isEqualTo(9);
+    assertThatThrownBy(() ->
+            jdbc.update(
+                "update gateway_configs set priority = 1 where gateway = 'beta' and method = 'card'"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> jdbc.update("update gateway_configs set fee_fixed_minor = -1"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
 }

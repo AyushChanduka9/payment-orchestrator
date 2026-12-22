@@ -13,6 +13,7 @@ import dev.payorch.routing.GatewayAvailability;
 import dev.payorch.routing.GatewayHealth;
 import dev.payorch.routing.GatewayProfile;
 import dev.payorch.routing.PriorityRouter;
+import dev.payorch.routing.RoutingStats;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -51,6 +52,7 @@ final class WorkerTestEnv {
             router,
             gateways.clients(),
             GatewayHealth.NONE,
+            RoutingStats.NONE,
             3,
             System::currentTimeMillis);
   }
