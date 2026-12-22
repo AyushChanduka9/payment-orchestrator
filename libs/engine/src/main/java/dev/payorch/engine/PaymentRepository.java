@@ -33,6 +33,13 @@ public class PaymentRepository {
 
   public record AttemptRow(UUID id, String gateway, int attemptNo, String state) {}
 
+  /** Another thread moved the payment on between our read and our write. */
+  public static final class LostRace extends RuntimeException {
+    LostRace(UUID paymentId) {
+      super("payment moved while choosing a gateway: " + paymentId);
+    }
+  }
+
   private static final ObjectMapper JSON =
       new ObjectMapper().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
 
@@ -168,7 +175,7 @@ public class PaymentRepository {
         decision.statsAvailable(),
         json(decision.candidates()));
     if (!transition(routing, PaymentEvent.GATEWAY_CHOSEN, null)) {
-      throw new IllegalStateException("payment moved while choosing a gateway: " + routing.id());
+      throw new LostRace(routing.id());
     }
     return attemptId;
   }

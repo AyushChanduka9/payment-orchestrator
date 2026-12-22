@@ -90,7 +90,7 @@ public class PaymentService {
             return true;
           });
       if (Boolean.TRUE.equals(claimed)) {
-        return finish(merchantId, key, fresh);
+        return finish(merchantId, key, fresh, false);
       }
       Optional<KeyRow> existing = keys.find(merchantId, key);
       if (existing.isEmpty()) {
@@ -114,15 +114,19 @@ public class PaymentService {
             "a request with this Idempotency-Key is still being processed; retry shortly");
       }
       log.warn("took over idempotency key after lease expiry: payment={}", row.paymentId());
-      return finish(merchantId, key, row.paymentId());
+      return finish(merchantId, key, row.paymentId(), true);
     }
     throw new ApiException(
         409, "request_in_progress", "could not claim the Idempotency-Key; retry");
   }
 
-  private ApiResponse finish(UUID merchantId, String key, UUID paymentId) {
+  private ApiResponse finish(UUID merchantId, String key, UUID paymentId, boolean takenOver) {
     try (LogContext ignored = LogContext.forPayment(paymentId)) {
-      driver.drive(paymentId, requestBudgetMs);
+      if (takenOver) {
+        driver.recover(paymentId, requestBudgetMs);
+      } else {
+        driver.drive(paymentId, requestBudgetMs);
+      }
       ApiResponse response = respond(paymentId);
       keys.complete(merchantId, key, response.status(), response.body());
       return response;

@@ -6,6 +6,7 @@ import dev.payorch.core.FailureClassifier;
 import dev.payorch.core.GatewayResult;
 import dev.payorch.core.Money;
 import dev.payorch.core.PaymentEvent;
+import dev.payorch.core.PaymentState;
 import dev.payorch.engine.PaymentRepository.PaymentRow;
 import dev.payorch.gateway.ChargeCommand;
 import dev.payorch.observability.LogContext;
@@ -19,6 +20,7 @@ import java.util.UUID;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -66,6 +68,24 @@ public class PaymentDriver {
   }
 
   /**
+   * {@link #drive} for a payment whose previous process is known to be dead (sweeper grace period
+   * or idempotency lease expired). If a gateway call was in flight, nobody will ever report on it,
+   * and we do not know whether it charged. So it is parked as unknown, never sent again.
+   */
+  public void recover(UUID paymentId, long budgetMs) {
+    if (payments.find(paymentId).orElseThrow().state() == PaymentState.ATTEMPT_PENDING) {
+      payments
+          .activeAttempt(paymentId)
+          .ifPresent(a ->
+              applier.applyAttemptOutcome(a, OutcomeReport.of(AttemptOutcome.UNKNOWN, "recovery")));
+    }
+    drive(paymentId, budgetMs);
+  }
+
+  /**
+   * Safe to call from several threads at once (request, webhook, worker): one starts the next
+   * attempt, the others return.
+   *
    * @param budgetMs no NEW attempt is started after this long; each call is still bounded by its
    *     own read timeout. The payment is left in {@code routing} for the worker's sweeper to
    *     continue.
@@ -85,24 +105,20 @@ public class PaymentDriver {
                 "request budget used up; leaving payment {} in routing for the worker", paymentId);
             return;
           }
-          route(p);
-        }
-        case ATTEMPT_PENDING -> {
-          // Only after a crash mid-attempt (a live caller finishes its own attempt). We do not know
-          // whether the gateway charged, so we must NOT call it again blindly: park it.
-          UUID attempt = payments.activeAttempt(paymentId).orElseThrow();
-          applier.applyAttemptOutcome(
-              attempt, OutcomeReport.of(AttemptOutcome.UNKNOWN, "recovery"));
+          if (!route(p)) return; // someone else is driving this payment
         }
         default -> {
-          return; // resolving, captured, failed, needs_review, refunded: nothing to drive
+          // attempt_pending: another thread is waiting on the gateway and will report the outcome.
+          // resolving, captured, failed, needs_review, refunded: nothing to drive.
+          return;
         }
       }
     }
     throw new IllegalStateException("payment did not settle in 12 steps: " + paymentId);
   }
 
-  private void route(PaymentRow p) {
+  /** Returns false if another thread started the next attempt first. */
+  private boolean route(PaymentRow p) {
     int attemptsSoFar = payments.attempts(p.id()).size();
     RoutingDecision decision =
         attemptsSoFar >= maxAttempts
@@ -119,9 +135,15 @@ public class PaymentDriver {
         log.warn("no eligible gateway for {}: {}", p.id(), decision.candidates());
       tx.executeWithoutResult(
           s -> payments.transition(p, PaymentEvent.NO_GATEWAY_LEFT, "no_gateway_available"));
-      return;
+      return true;
     }
-    UUID attemptId = tx.execute(s -> payments.startAttempt(p, decision));
+    UUID attemptId;
+    try {
+      attemptId = tx.execute(s -> payments.startAttempt(p, decision));
+    } catch (DuplicateKeyException | PaymentRepository.LostRace e) {
+      log.info("another thread started the next attempt of payment {} first", p.id());
+      return false;
+    }
     String gateway = decision.chosen();
     try (LogContext ignored = LogContext.forAttempt(p.id(), attemptId)) {
       GatewayResult result =
@@ -154,6 +176,7 @@ public class PaymentDriver {
       }
       applier.applyAttemptOutcome(attemptId, report(result));
     }
+    return true;
   }
 
   private static boolean isGatewayFault(GatewayResult r) {

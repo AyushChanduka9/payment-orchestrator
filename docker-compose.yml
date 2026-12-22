@@ -10,6 +10,8 @@ x-java-service: &java-service
     DB_USER: payorch
     DB_PASSWORD: payorch
     REDIS_HOST: redis
+    # static, success-rate or cost-aware
+    PAYORCH_ROUTING_STRATEGY: ${ROUTING_STRATEGY:-success-rate}
     # No trace backend yet (Phase 7), so exporters are off. The agent still adds trace_id to logs.
     OTEL_TRACES_EXPORTER: none
     OTEL_METRICS_EXPORTER: none

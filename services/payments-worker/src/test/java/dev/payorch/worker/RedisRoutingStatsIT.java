@@ -167,4 +167,27 @@ class RedisRoutingStatsIT {
       dead.destroy();
     }
   }
+
+  @Test
+  void readsAndWritesReuseOneConnection() {
+    RedisRoutingStats s = stats();
+    s.record("alpha", CARD, "nimbus", true);
+    long before = connectionsReceived();
+    for (int i = 0; i < 50; i++) {
+      s.record("alpha", CARD, "nimbus", true);
+      s.read(List.of("alpha", "beta"), CARD, "nimbus");
+    }
+    assertThat(connectionsReceived() - before).isLessThan(5);
+  }
+
+  private static long connectionsReceived() {
+    return Long.parseLong(
+        connection
+            .template()
+            .getConnectionFactory()
+            .getConnection()
+            .serverCommands()
+            .info("stats")
+            .getProperty("total_connections_received"));
+  }
 }

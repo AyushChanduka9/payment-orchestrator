@@ -60,7 +60,7 @@ public class PaymentSweeper {
       picked++;
       try (LogContext ignored = LogContext.forPayment(id)) {
         log.warn("sweeper continuing stalled payment {}", id);
-        driver.drive(id, budgetMs);
+        driver.recover(id, budgetMs);
       } catch (RuntimeException e) {
         log.warn("sweeper could not continue payment {}; will retry later", id, e);
       }

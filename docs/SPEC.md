@@ -141,8 +141,8 @@ The `resolving` state is the core safety rule: an unknown outcome is investigate
 | `payments` | id, merchant id, amount (minor units), currency, method, instrument, state, version, captured attempt id, timestamps | state changes only by conditional update on state and version |
 | `payment_attempts` | id (also the gateway idempotency key), payment id, gateway, attempt number, state, gateway reference, failure class, timestamps | unique (payment id, attempt number); partial unique index allows at most one `pending` or `unknown` attempt per payment |
 | `idempotency_keys` | merchant id, key, request hash, status, stored response, expiry | unique (merchant id, key) |
-| `routing_decisions` | attempt id, strategy, candidates with scores and stats snapshot, chosen gateway, reason, exploration flag | one row per attempt |
-| `gateway_configs` | gateway, supported methods, fee schedule, enabled flag, static priority | edited by admin; cached in memory |
+| `routing_decisions` | attempt id, strategy, candidates with scores and stats snapshot, chosen gateway, reason, exploration flag, whether stats were available | one row per attempt, written in the attempt's transaction |
+| `gateway_configs` | gateway, method, currencies, fee schedule, enabled flag, static priority | one row per gateway and method; unique priority per method; edited by admin; cached in memory for 5 s |
 | `refunds` | id, payment id, amount, state, gateway reference | refund total never exceeds the captured amount |
 | `ledger_entries` | journal id, account, debit or credit, amount, currency, payment id, created at | append-only; every journal balances |
 | `inbound_webhook_events` | gateway, event id, event type, raw payload, received at, processed at, result | unique (gateway, event id). Only events with a valid signature are stored (D-028), so there is no `signature_valid` column |
@@ -196,18 +196,20 @@ A gateway is a candidate only if all of these hold:
 ### Step 2: scoring strategies
 
 1. **Static.** A fixed priority list per method. This is the baseline every benchmark compares against.
-2. **Success rate.** Pick the gateway with the best recent success rate for the bucket (gateway × method × bank or card network). Stats come from a sliding window in Redis, for example the last 5 minutes or last 500 attempts, whichever is smaller.
+2. **Success rate.** Pick the gateway with the best recent success rate for the bucket (gateway × method × bank or card network). Stats come from a sliding window in Redis: the last 60 seconds or last 500 attempts, whichever is smaller (D-040). Gateways within 3 percentage points of the best count as tied, and static priority decides between them (D-041).
 3. **Cost aware.** Score each gateway by expected value, so a slightly less reliable but much cheaper gateway can win on small payments:
 
 ```latex
 EV = \hat{p} \cdot (A - f) - (1 - \hat{p}) \cdot c_{fail}
 ```
 
-Here p̂ is the estimated success probability for the bucket, A the amount, f the gateway fee for this amount and method, and c\_fail the cost of a failed attempt (retry latency and customer drop-off, a configurable constant).
+Here p̂ is the estimated success probability for the bucket, A the amount, f the gateway fee for this amount and method, and c\_fail the cost of a failed attempt (retry latency and customer drop-off, a configurable constant; the default of ₹5 is an assumption, not a measurement). p̂ leaves out hard declines, like all routing stats; counting them would make the cheap gateway win only on tiny payments (D-042).
 
 ### Exploration
 
-A gateway that gets no traffic can never prove it has recovered. Use Thompson sampling: model each bucket’s success rate as a Beta distribution from recent successes and failures, sample from it, and score with the sample. Cap exploration traffic (for example 5%) so it cannot hurt overall success rate. Buckets with too little data fall back to the gateway-and-method level.
+A gateway that gets no traffic can never prove it has recovered. Use Thompson sampling: model each bucket’s success rate as a Beta distribution from recent successes and failures, sample from it, and score with the sample. Cap exploration traffic at 5% of decisions, counted per service instance, so it cannot hurt overall success rate. Buckets with fewer than 20 results fall back to the gateway-and-method level. Every bucket starts from an optimistic prior (98%, worth 20 results), so a gateway whose bad results have expired gets another chance.
+
+A half-open breaker's probe takes precedence over scores and is recorded as exploration; otherwise a recovering gateway would never be tested (D-043). Failover attempts never explore or probe unless nothing else is left.
 
 ### Hard versus soft failures
 
@@ -219,7 +221,7 @@ Every attempt stores a `routing_decisions` row: strategy, candidates with their 
 
 ### Performance budget
 
-Routing must add under 5 ms at p99. It reads only Redis counters and cached gateway config, never Postgres, on the hot path.
+Routing must add under 5 ms at p99. It reads only Redis counters and cached gateway config, never Postgres, on the hot path. Routing has its own Redis connection with a 50 ms timeout. If Redis fails, routing uses static priority, records that it did, and leaves Redis alone for 2 s.
 
 ## Failure semantics
 

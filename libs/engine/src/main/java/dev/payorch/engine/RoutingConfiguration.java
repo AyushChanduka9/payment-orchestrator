@@ -45,8 +45,11 @@ public class RoutingConfiguration {
       RoutingRedis redis,
       @Value("${payorch.routing.window:60s}") Duration window,
       @Value("${payorch.routing.window-attempts:500}") int maxAttempts) {
-    return new RedisRoutingStats(
-        redis.template(), new StatsWindow(window.toMillis(), 5_000, maxAttempts));
+    RedisRoutingStats stats =
+        new RedisRoutingStats(
+            redis.template(), new StatsWindow(window.toMillis(), 5_000, maxAttempts));
+    stats.warmUp();
+    return stats;
   }
 
   @Bean
