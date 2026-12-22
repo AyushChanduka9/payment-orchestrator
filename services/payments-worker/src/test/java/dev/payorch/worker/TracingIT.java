@@ -109,7 +109,7 @@ class TracingIT {
     env.driver.drive(untraced, 10_000);
 
     List<Map<String, String>> sent = new ArrayList<>();
-    Queue queue = (topic, message) -> sent.add(message);
+    Queue queue = new PublishOnly((topic, message) -> sent.add(message));
     new OutboxPublisher(JDBC, env.tx, queue, "t", 50).publishBatch();
     assertThat(sent)
         .filteredOn(m -> m.get("aggregate_id").equals(traced.toString()))

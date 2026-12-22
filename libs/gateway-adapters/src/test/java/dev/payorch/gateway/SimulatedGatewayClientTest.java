@@ -67,6 +67,29 @@ class SimulatedGatewayClientTest {
                     "{\"amount_minor\":10000,\"currency\":\"INR\",\"method\":\"card\",\"instrument\":\"411111\",\"reference\":\"ord-1\"}")));
   }
 
+  /**
+   * Some HTTP libraries repeat a request on their own when they get one of these answers. Whether a
+   * charge is tried again is the engine's decision, never the library's.
+   */
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(ints = {429, 500, 502, 503, 504})
+  void aChargeIsSentExactlyOnce_evenIfTheGatewaySaysTryAgain(int status) {
+    wm.stubFor(
+        post("/gateways/alpha/charges")
+            .willReturn(aResponse().withStatus(status).withHeader("Retry-After", "0")));
+    client.charge(command(UUID.randomUUID()));
+    wm.verify(1, postRequestedFor(urlEqualTo("/gateways/alpha/charges")));
+  }
+
+  @Test
+  void aChargeWhoseConnectionBreaksIsNotRepeatedEither() {
+    wm.stubFor(
+        post("/gateways/alpha/charges")
+            .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+    client.charge(command(UUID.randomUUID()));
+    wm.verify(1, postRequestedFor(urlEqualTo("/gateways/alpha/charges")));
+  }
+
   @Test
   void mapsDeclineAndRateLimitAndConfigErrors() {
     wm.stubFor(

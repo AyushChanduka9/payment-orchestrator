@@ -43,6 +43,10 @@ public class InvariantJob {
     try {
       List<Violation> found = checker.check();
       violations = found.size();
+      // Also when it is zero: CloudWatch raises an alarm if this line stops coming.
+      log.atInfo()
+          .addKeyValue("invariant_violations", found.size())
+          .log("invariants checked, {} violations", found.size());
       found.stream()
           .limit(LOGGED)
           .forEach(v -> log.error("INVARIANT VIOLATED: {}: {}", v.name(), v.detail()));

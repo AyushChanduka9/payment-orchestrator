@@ -17,6 +17,7 @@ import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
+import dev.payorch.engine.RealSecrets;
 import dev.payorch.engine.RoutingConfiguration;
 import dev.payorch.gateway.SimulatedGatewayClient;
 import dev.payorch.routing.BreakerGatewayHealth;
@@ -39,6 +40,24 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Configuration
 @Import(RoutingConfiguration.class)
 class AppConfig {
+
+  @Bean
+  RealSecrets realSecrets(
+      @Value("${payorch.require-real-secrets:false}") boolean required,
+      @Value("${payorch.admin-key:admin_key_dev}") String adminKey,
+      @Value("${spring.datasource.password}") String dbPassword,
+      @Value("${payorch.gateways.alpha.webhook-secret:whsec_alpha_dev}") String alpha,
+      @Value("${payorch.gateways.beta.webhook-secret:whsec_beta_dev}") String beta,
+      @Value("${payorch.gateways.gamma.webhook-secret:whsec_gamma_dev}") String gamma) {
+    return new RealSecrets(
+        required,
+        Map.of(
+            "admin key", adminKey,
+            "database password", dbPassword,
+            "webhook secret of alpha", alpha,
+            "webhook secret of beta", beta,
+            "webhook secret of gamma", gamma));
+  }
 
   @Bean
   FilterRegistrationBean<ApiKeyFilter> apiKeyFilter(JdbcTemplate jdbc) {

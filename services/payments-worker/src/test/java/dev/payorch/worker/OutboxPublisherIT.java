@@ -133,10 +133,10 @@ class OutboxPublisherIT {
     UUID id = insertEvents(1).get(0);
     RedisStreamQueue real = new RedisStreamQueue(redisTemplate);
     Queue diesAfterSending =
-        (topic, message) -> {
+        new PublishOnly((topic, message) -> {
           real.publish(topic, message);
           throw new IllegalStateException("process died after XADD, before the row was marked");
-        };
+        });
     assertThatThrownBy(
             () -> new OutboxPublisher(jdbc, tx, diesAfterSending, TOPIC, 50).publishBatch())
         .isInstanceOf(IllegalStateException.class);

@@ -7,8 +7,9 @@ x-java-service: &java-service
     dockerfile: services/Dockerfile
   environment: &java-env
     DB_URL: jdbc:postgresql://postgres:5432/payorch
-    DB_USER: payorch
-    DB_PASSWORD: payorch
+    # Not the owner of the tables: it can add ledger rows but never change them (V10).
+    DB_USER: payorch_app
+    DB_PASSWORD: payorch_app
     REDIS_HOST: redis
     SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${DB_POOL:-20}
     PAYORCH_ADMIN_KEY: ${ADMIN_KEY:-admin_key_dev}
@@ -111,6 +112,7 @@ services:
     environment:
       <<: *java-env
       OTEL_SERVICE_NAME: payments-worker
+      PAYORCH_MERCHANT_WEBHOOKS_ALLOW_HTTP: "true" # a merchant on this machine has no certificate
       # The simulator forgets past days when it restarts, so run reconciliation on demand here.
       PAYORCH_RECON_DAILY: "false"
       PAYORCH_GATEWAYS_BASE_URL: http://simulator:4000/gateways

@@ -6,7 +6,6 @@ dependencies {
     implementation(platform(rootProject.libs.spring.boot.bom))
     implementation(project(":libs:core"))
     implementation(project(":libs:engine"))
-    implementation(project(":libs:queue"))
     implementation(project(":libs:observability"))
     implementation(project(":libs:routing"))
     implementation(project(":libs:gateway-adapters"))

@@ -1,6 +1,8 @@
 package dev.payorch.worker;
 
 import dev.payorch.observability.TraceSpan;
+import dev.payorch.worker.merchant.MerchantWebhookConsumer;
+import dev.payorch.worker.merchant.MerchantWebhookSender;
 import dev.payorch.worker.resolver.StatusResolverJob;
 import dev.payorch.worker.reversal.RefundExecutor;
 import dev.payorch.worker.reversal.ReversalExecutor;
@@ -19,12 +21,18 @@ class JobScheduler {
   private final PaymentSweeper sweeper;
   private final ReversalExecutor reversals;
   private final RefundExecutor refunds;
+  private final MerchantWebhookConsumer events;
+  private final MerchantWebhookSender webhooks;
 
   JobScheduler(
       StatusResolverJob resolver,
       PaymentSweeper sweeper,
       ReversalExecutor reversals,
-      RefundExecutor refunds) {
+      RefundExecutor refunds,
+      MerchantWebhookConsumer events,
+      MerchantWebhookSender webhooks) {
+    this.events = events;
+    this.webhooks = webhooks;
     this.refunds = refunds;
     this.resolver = resolver;
     this.sweeper = sweeper;
@@ -49,6 +57,22 @@ class JobScheduler {
   @Scheduled(fixedDelayString = "${payorch.refund.poll-interval:1s}")
   void refund() {
     run("refund executor", refunds::runOnce);
+  }
+
+  @Scheduled(fixedDelayString = "${payorch.merchant-webhooks.queue-interval:200ms}")
+  void takeEvents() {
+    run(
+        "event consumer",
+        () -> {
+          int total = 0;
+          for (int n = events.runOnce(); n > 0; n = events.runOnce()) total += n;
+          return total;
+        });
+  }
+
+  @Scheduled(fixedDelayString = "${payorch.merchant-webhooks.poll-interval:1s}")
+  void tellMerchants() {
+    run("merchant webhooks", webhooks::runOnce);
   }
 
   private void run(String name, java.util.function.IntSupplier job) {

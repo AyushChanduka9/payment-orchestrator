@@ -11,3 +11,6 @@ ON CONFLICT (id) DO UPDATE
     SET name = EXCLUDED.name,
         api_key_hash = EXCLUDED.api_key_hash,
         webhook_signing_secret = EXCLUDED.webhook_signing_secret;
+
+-- The services' own database user (see V10). In the cloud its password comes from Secrets Manager.
+ALTER ROLE payorch_app LOGIN PASSWORD 'payorch_app';

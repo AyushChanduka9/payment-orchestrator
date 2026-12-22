@@ -7,14 +7,18 @@ import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
+import dev.payorch.engine.RealSecrets;
 import dev.payorch.engine.RoutingConfiguration;
 import dev.payorch.gateway.SimulatedGatewayClient;
 import dev.payorch.queue.Queue;
 import dev.payorch.queue.RedisStreamQueue;
+import dev.payorch.queue.SqsQueue;
 import dev.payorch.routing.BreakerGatewayHealth;
 import dev.payorch.routing.Router;
 import dev.payorch.routing.RoutingStats;
 import dev.payorch.worker.invariants.InvariantJob;
+import dev.payorch.worker.merchant.MerchantWebhookConsumer;
+import dev.payorch.worker.merchant.MerchantWebhookSender;
 import dev.payorch.worker.outbox.OutboxPublisher;
 import dev.payorch.worker.outbox.OutboxScheduler;
 import dev.payorch.worker.recon.ReconJob;
@@ -39,15 +43,52 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
+import software.amazon.awssdk.services.sqs.SqsClient;
 
 @Configuration
 @EnableScheduling
 @Import(RoutingConfiguration.class)
 class WorkerConfig {
 
+  private static final String TOPIC = "payorch.events";
+
   @Bean
-  Queue queue(StringRedisTemplate redis) {
+  @ConditionalOnProperty(name = "payorch.queue.type", havingValue = "redis", matchIfMissing = true)
+  Queue redisQueue(StringRedisTemplate redis) {
     return new RedisStreamQueue(redis);
+  }
+
+  /** Region and credentials come from the environment: in ECS, from the task's own role. */
+  @Bean
+  @ConditionalOnProperty(name = "payorch.queue.type", havingValue = "sqs")
+  Queue sqsQueue(@Value("${payorch.queue.sqs-url}") String url) {
+    return new SqsQueue(
+        SqsClient.builder().httpClient(UrlConnectionHttpClient.create()).build(),
+        Map.of(TOPIC, url));
+  }
+
+  @Bean
+  RealSecrets realSecrets(
+      @Value("${payorch.require-real-secrets:false}") boolean required,
+      @Value("${payorch.admin-key:admin_key_dev}") String adminKey,
+      @Value("${spring.datasource.password}") String dbPassword) {
+    return new RealSecrets(
+        required, Map.of("admin key", adminKey, "database password", dbPassword));
+  }
+
+  @Bean
+  MerchantWebhookConsumer merchantWebhookConsumer(JdbcTemplate jdbc, Queue queue) {
+    return new MerchantWebhookConsumer(jdbc, queue, TOPIC);
+  }
+
+  /** 15 tries, with pauses that grow from seconds to an hour: a few hours in total. */
+  @Bean
+  MerchantWebhookSender merchantWebhookSender(
+      JdbcTemplate jdbc,
+      @Value("${payorch.merchant-webhooks.allow-http:false}") boolean allowHttp,
+      @Value("${payorch.merchant-webhooks.timeout:5s}") Duration timeout) {
+    return new MerchantWebhookSender(jdbc, allowHttp, timeout, Duration.ofSeconds(60), 15, 20);
   }
 
   @Bean
@@ -55,9 +96,8 @@ class WorkerConfig {
       JdbcTemplate jdbc,
       TransactionTemplate tx,
       Queue queue,
-      @Value("${payorch.outbox.topic:payorch.events}") String topic,
       @Value("${payorch.outbox.batch-size:50}") int batchSize) {
-    return new OutboxPublisher(jdbc, tx, queue, topic, batchSize);
+    return new OutboxPublisher(jdbc, tx, queue, TOPIC, batchSize);
   }
 
   @Bean
@@ -189,7 +229,9 @@ class WorkerConfig {
       StatusResolverJob resolver,
       PaymentSweeper sweeper,
       ReversalExecutor reversals,
-      RefundExecutor refunds) {
-    return new JobScheduler(resolver, sweeper, reversals, refunds);
+      RefundExecutor refunds,
+      MerchantWebhookConsumer events,
+      MerchantWebhookSender webhooks) {
+    return new JobScheduler(resolver, sweeper, reversals, refunds, events, webhooks);
   }
 }

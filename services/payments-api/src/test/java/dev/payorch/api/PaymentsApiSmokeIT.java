@@ -36,9 +36,10 @@ class PaymentsApiSmokeIT {
 
   @DynamicPropertySource
   static void connections(DynamicPropertyRegistry registry) {
+    registry.add("spring.flyway.enabled", () -> "false"); // migrated below, by the tables' owner
     registry.add("spring.datasource.url", postgres::getJdbcUrl);
-    registry.add("spring.datasource.username", postgres::getUsername);
-    registry.add("spring.datasource.password", postgres::getPassword);
+    registry.add("spring.datasource.username", () -> "payorch_app"); // as in production
+    registry.add("spring.datasource.password", () -> "payorch_app");
     registry.add("spring.data.redis.host", redis::getHost);
     registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
   }
@@ -48,13 +49,12 @@ class PaymentsApiSmokeIT {
     // Same SQL files the docker-compose "migrate" container runs.
     Flyway.configure()
         .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-        .locations("filesystem:../../db/migrations")
+        .locations("filesystem:../../db/migrations", "filesystem:../../db/seed")
         .load()
         .migrate();
   }
 
   @Autowired TestRestTemplate http;
-  @Autowired JdbcTemplate jdbc;
   @Autowired StringRedisTemplate redisTemplate;
 
   @Test
@@ -65,8 +65,13 @@ class PaymentsApiSmokeIT {
 
   @Test
   void baselineMigrationWasApplied() {
+    // The service's own user may not even read this table.
+    JdbcTemplate owner =
+        new JdbcTemplate(
+            new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
     List<String> versions =
-        jdbc.queryForList("select version from flyway_schema_history where success", String.class);
+        owner.queryForList("select version from flyway_schema_history where success", String.class);
     assertThat(versions).contains("1");
   }
 
