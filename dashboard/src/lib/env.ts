@@ -12,6 +12,11 @@ export const env = {
   simUrl: () => required('SIM_URL'),
   prometheusUrl: () => required('PROMETHEUS_URL'),
   adminKey: () => required('ADMIN_KEY'),
+  /** null: only for this machine. An address without a password is a mistake, not an open door. */
+  remote: () => {
+    const origin = process.env['DASHBOARD_ORIGIN'] ?? '';
+    return origin === '' ? null : { origin, password: required('DASHBOARD_PASSWORD') };
+  },
   /** Opened by the person's browser. Optional: without it, trace links are not shown. */
   grafanaUrl: () => process.env['GRAFANA_URL'] ?? null,
 };

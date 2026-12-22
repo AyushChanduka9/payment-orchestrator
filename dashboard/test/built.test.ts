@@ -16,6 +16,7 @@ describe('the built dashboard', () => {
   const seen: { url: string; key: string | undefined; body: string }[] = [];
   let engine: http.Server;
   let app: ChildProcess;
+  let start: (port: number, extra: Record<string, string>) => Promise<ChildProcess>;
 
   beforeAll(async () => {
     engine = http.createServer((req, res) => {
@@ -41,17 +42,25 @@ describe('the built dashboard', () => {
     };
     const built = spawnSync(process.execPath, [NEXT, 'build'], { cwd: ROOT, env });
     if (built.status !== 0) throw new Error(`${String(built.stdout)}${String(built.stderr)}`);
-    app = spawn(process.execPath, [NEXT, 'start', '-p', String(PORT), '-H', '127.0.0.1'], {
-      cwd: ROOT,
-      env,
-      stdio: 'ignore',
-    });
-    for (let i = 0; i < 100; i++) {
-      const up = await fetch(`${BASE}/api/health`).catch(() => null);
-      if (up?.ok === true) return;
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    throw new Error('the dashboard did not start');
+    start = async (port, extra) => {
+      const child = spawn(
+        process.execPath,
+        [NEXT, 'start', '-p', String(port), '-H', '127.0.0.1'],
+        {
+          cwd: ROOT,
+          env: { ...env, ...extra },
+          stdio: 'ignore',
+        },
+      );
+      for (let i = 0; i < 100; i++) {
+        const up = await fetch(`http://127.0.0.1:${String(port)}/api/health`).catch(() => null);
+        if (up?.ok === true) return child;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      child.kill();
+      throw new Error('the dashboard did not start');
+    };
+    app = await start(PORT, {});
   }, 180_000);
 
   afterAll(() => {
@@ -117,5 +126,43 @@ describe('the built dashboard', () => {
     const res = await fetch(`${BASE}/api/series/share?from=${String(from)}`);
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: { message: 'Prometheus is not reachable' } });
+  });
+
+  it('asks for the password on every page and route once it has a public address', async () => {
+    const port = PORT + 1;
+    const app2 = await start(port, {
+      DASHBOARD_ORIGIN: 'https://pay.example.com',
+      DASHBOARD_PASSWORD: 'right',
+    });
+    // fetch() does not let us set the Host header, as the load balancer's requests have it.
+    const status = (url: string, password?: string, host = 'pay.example.com'): Promise<number> =>
+      new Promise((resolve, reject) => {
+        const auth = password === undefined ? {} : { auth: `me:${password}` };
+        http
+          .get({ port, host: '127.0.0.1', path: url, headers: { host }, ...auth }, (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          })
+          .on('error', reject);
+      });
+    try {
+      for (const p of [
+        '/',
+        '/payments',
+        '/api/routing',
+        '/_next/static/x',
+        '/api/health/..%2Frouting',
+        '/api/health/x',
+      ]) {
+        expect(await status(p), p).toBe(401);
+      }
+      expect(await status('/', 'wrong')).toBe(401);
+      expect(await status('/', 'right')).toBe(200);
+      expect(await status('/', 'right', 'localhost')).toBe(403);
+      // The load balancer's health check: by IP address and without a password.
+      expect(await status('/api/health', undefined, '10.40.0.12:3000')).toBe(200);
+    } finally {
+      app2.kill();
+    }
   });
 });

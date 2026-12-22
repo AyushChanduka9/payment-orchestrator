@@ -16,6 +16,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY simulator/package.json simulator/
 RUN pnpm install --frozen-lockfile --prod --filter simulator...
 COPY --from=build /app/simulator/dist simulator/dist
+COPY bench/scenarios bench/scenarios
 USER node
 WORKDIR /app/simulator
 CMD ["node", "dist/index.js"]

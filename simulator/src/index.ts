@@ -5,6 +5,11 @@ const config = loadConfig();
 const app = buildServer({
   seed: config.SIM_SEED,
   scenarioDir: config.SCENARIO_DIR,
+  webhookSecrets: {
+    alpha: config.WEBHOOK_SECRET_ALPHA,
+    beta: config.WEBHOOK_SECRET_BETA,
+    gamma: config.WEBHOOK_SECRET_GAMMA,
+  },
   ...(config.SIM_WEBHOOK_BASE_URL === undefined
     ? {}
     : { webhookBaseUrl: config.SIM_WEBHOOK_BASE_URL }),
