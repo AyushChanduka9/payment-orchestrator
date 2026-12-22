@@ -124,7 +124,9 @@ public class WebhookService {
     if (outcome == null) {
       boolean known = type.startsWith("refund.") || type.startsWith("void.");
       return new Processed(
-          known ? "ignored" : "unsupported_type", null, null); // Phase 6 handles refunds
+          known ? "ignored" : "unsupported_type",
+          null,
+          null); // the worker's own call settles these
     }
     UUID attemptId = uuid(text(data, "id"));
     if (attemptId == null) return new Processed("unknown_attempt", null, null);

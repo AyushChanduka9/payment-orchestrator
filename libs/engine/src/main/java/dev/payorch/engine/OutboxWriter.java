@@ -31,6 +31,7 @@ public final class OutboxWriter {
           case FAILED -> "payment.failed";
           case RESOLVING -> "payment.resolving";
           case NEEDS_REVIEW -> "payment.needs_review";
+          case REFUNDED -> "payment.refunded";
           default -> null; // routing / attempt_pending are internal steps
         };
     if (type != null) {

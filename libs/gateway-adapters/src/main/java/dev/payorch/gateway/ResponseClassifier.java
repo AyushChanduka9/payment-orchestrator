@@ -68,7 +68,7 @@ public final class ResponseClassifier {
     if (status == 201) {
       String s = text(json, "status", "");
       return s.equals("succeeded") || s.equals("voided")
-          ? new ReversalResult.Done()
+          ? new ReversalResult.Done(text(json, "id", null))
           : new ReversalResult.Unknown("unparseable_" + status);
     }
     if (status == 409 && code.equals("void_window_closed"))

@@ -16,6 +16,7 @@ import dev.payorch.worker.outbox.OutboxPublisher;
 import dev.payorch.worker.outbox.OutboxScheduler;
 import dev.payorch.worker.resolver.ResolverConfig;
 import dev.payorch.worker.resolver.StatusResolverJob;
+import dev.payorch.worker.reversal.RefundExecutor;
 import dev.payorch.worker.reversal.ReversalConfig;
 import dev.payorch.worker.reversal.ReversalExecutor;
 import dev.payorch.worker.sweeper.PaymentSweeper;
@@ -124,8 +125,18 @@ class WorkerConfig {
   }
 
   @Bean
+  RefundExecutor refundExecutor(
+      JdbcTemplate jdbc, TransactionTemplate tx, GatewayClients gateways) {
+    return new RefundExecutor(
+        jdbc, tx, gateways, ReversalConfig.defaults(), new java.util.Random());
+  }
+
+  @Bean
   JobScheduler jobScheduler(
-      StatusResolverJob resolver, PaymentSweeper sweeper, ReversalExecutor reversals) {
-    return new JobScheduler(resolver, sweeper, reversals);
+      StatusResolverJob resolver,
+      PaymentSweeper sweeper,
+      ReversalExecutor reversals,
+      RefundExecutor refunds) {
+    return new JobScheduler(resolver, sweeper, reversals, refunds);
   }
 }

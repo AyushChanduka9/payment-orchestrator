@@ -246,6 +246,7 @@ public class PaymentRepository {
                     return a;
                   },
                   id));
+          m.put("refunds", RefundRepository.view(jdbc, id));
           return m;
         });
   }

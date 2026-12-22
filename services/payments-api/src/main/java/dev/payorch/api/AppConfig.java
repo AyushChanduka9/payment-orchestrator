@@ -3,6 +3,7 @@ package dev.payorch.api;
 import dev.payorch.api.auth.ApiKeyFilter;
 import dev.payorch.api.idempotency.IdempotencyRepository;
 import dev.payorch.api.payment.PaymentService;
+import dev.payorch.api.payment.RefundService;
 import dev.payorch.api.webhook.WebhookService;
 import dev.payorch.engine.GatewayClients;
 import dev.payorch.engine.JdbcOutcomeApplier;
@@ -91,6 +92,15 @@ class AppConfig {
       PaymentDriver driver,
       @Value("${payorch.request-budget:10s}") Duration budget) {
     return new PaymentService(tx, jdbc, payments, keys, driver, budget.toMillis());
+  }
+
+  @Bean
+  RefundService refundService(
+      TransactionTemplate tx,
+      JdbcTemplate jdbc,
+      PaymentRepository payments,
+      IdempotencyRepository keys) {
+    return new RefundService(tx, jdbc, payments, keys);
   }
 
   /** Shared secrets per gateway. The defaults are the simulator's published dev secrets. */

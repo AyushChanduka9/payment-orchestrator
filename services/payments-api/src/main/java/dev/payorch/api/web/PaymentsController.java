@@ -7,8 +7,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import dev.payorch.api.auth.ApiKeyFilter;
 import dev.payorch.api.payment.CreatePaymentRequest;
+import dev.payorch.api.payment.CreateRefundRequest;
 import dev.payorch.api.payment.PaymentService;
 import dev.payorch.api.payment.PaymentService.ApiResponse;
+import dev.payorch.api.payment.RefundService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
@@ -40,10 +42,12 @@ public class PaymentsController {
       new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
 
   private final PaymentService service;
+  private final RefundService refunds;
   private final Validator validator;
 
-  public PaymentsController(PaymentService service, Validator validator) {
+  public PaymentsController(PaymentService service, RefundService refunds, Validator validator) {
     this.service = service;
+    this.refunds = refunds;
     this.validator = validator;
   }
 
@@ -52,15 +56,36 @@ public class PaymentsController {
       HttpServletRequest http,
       @RequestHeader(value = "Idempotency-Key", required = false) String key,
       @RequestBody(required = false) byte[] raw) {
-    UUID merchant = (UUID) http.getAttribute(ApiKeyFilter.MERCHANT_ATTRIBUTE);
+    requireKey(key);
+    // Validate BEFORE claiming the key: a malformed request must not use up the merchant's key.
+    JsonNode tree = parse(raw);
+    CreatePaymentRequest request = bind(tree, CreatePaymentRequest.class);
+    return respond(service.create(merchant(http), key, hash(tree), request));
+  }
+
+  @PostMapping("/v1/payments/{id}/refunds")
+  ResponseEntity<String> refund(
+      HttpServletRequest http,
+      @PathVariable String id,
+      @RequestHeader(value = "Idempotency-Key", required = false) String key,
+      @RequestBody(required = false) byte[] raw) {
+    requireKey(key);
+    UUID payment = paymentId(id);
+    JsonNode tree = parse(raw);
+    CreateRefundRequest request = bind(tree, CreateRefundRequest.class);
+    // The payment is part of the request: the same key and body for another payment is a reuse.
+    String hash = "refund:" + payment + ":" + hash(tree);
+    return respond(refunds.create(merchant(http), payment, key, hash, request.amountMinor()));
+  }
+
+  private static void requireKey(String key) {
     if (key == null || key.isBlank() || key.length() > 255) {
       throw new ApiException(
           400, "missing_idempotency_key", "send an Idempotency-Key header (1-255 characters)");
     }
-    // Validate BEFORE claiming the key: a malformed request must not use up the merchant's key.
-    JsonNode tree = parse(raw);
-    CreatePaymentRequest request = bind(tree);
-    ApiResponse r = service.create(merchant, key, hash(tree), request);
+  }
+
+  private static ResponseEntity<String> respond(ApiResponse r) {
     ResponseEntity.BodyBuilder b =
         ResponseEntity.status(r.status()).contentType(MediaType.APPLICATION_JSON);
     if (r.replayed()) b.header("Idempotent-Replayed", "true");
@@ -107,10 +132,10 @@ public class PaymentsController {
     }
   }
 
-  private CreatePaymentRequest bind(JsonNode tree) {
-    CreatePaymentRequest req;
+  private <T> T bind(JsonNode tree, Class<T> type) {
+    T req;
     try {
-      req = STRICT.treeToValue(tree, CreatePaymentRequest.class);
+      req = STRICT.treeToValue(tree, type);
     } catch (java.io.IOException e) {
       throw new ApiException(
           400,
@@ -119,7 +144,7 @@ public class PaymentsController {
           Map.of("reason", String.valueOf(e.getMessage()).split("\n")[0]));
     }
     Map<String, Object> problems = new LinkedHashMap<>();
-    for (ConstraintViolation<CreatePaymentRequest> v : validator.validate(req)) {
+    for (ConstraintViolation<T> v : validator.validate(req)) {
       problems.put(v.getPropertyPath().toString(), v.getMessage());
     }
     if (!problems.isEmpty()) {

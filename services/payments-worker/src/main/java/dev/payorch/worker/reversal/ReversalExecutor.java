@@ -164,10 +164,13 @@ public class ReversalExecutor {
 
   private void needsReview(Due d, String why) {
     tx.executeWithoutResult(st -> {
-      jdbc.update(
-          "UPDATE reversals SET state = 'needs_review', last_error = ?, updated_at = now() WHERE id = ?",
-          why,
-          d.id());
+      int parked =
+          jdbc.update(
+              "UPDATE reversals SET state = 'needs_review', last_error = ?, updated_at = now()"
+                  + " WHERE id = ? AND state = 'pending'",
+              why,
+              d.id());
+      if (parked == 0) return; // another worker finished it
       OutboxWriter.write(
           jdbc,
           d.paymentId(),
