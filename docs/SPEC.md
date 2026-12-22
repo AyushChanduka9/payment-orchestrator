@@ -367,16 +367,18 @@ Every payment must be traceable end to end, from the merchant request through ro
 
 | Metric | Labels | Used for |
 | --- | --- | --- |
-| `payments_total` | final state, method | Overall success rate |
-| `attempts_total` | gateway, method, bank, outcome | Success rate per bucket |
+| `payments_total` | state (`captured`, `failed`, `needs_review`), method | Overall success rate |
+| `attempts_total` | gateway, method, bank, outcome | Success rate per bucket. The first answer to each attempt, so each counts once |
 | `attempt_latency_seconds` (histogram) | gateway, method | p50, p95, p99 latency |
-| `routing_decisions_total` | strategy, gateway, exploration | Traffic share per gateway |
-| `routing_latency_seconds` (histogram) | strategy | Checks the 5 ms p99 budget |
-| `breaker_state` | gateway, method | Breaker transitions over time |
-| `failovers_total` | from gateway, to gateway, reason | How often failover saves a payment |
-| `unknown_resolution_seconds` (histogram) | gateway, resolved by (poll or webhook) | How long unknown outcomes take |
-| `double_charges_detected_total` | gateway | Should stay near zero |
-| `cost_per_success_minor` | strategy | Fee cost of the strategy |
+| `routing_decisions_total` | strategy, gateway, method, exploration, stats | Traffic share per gateway |
+| `routing_latency_seconds` (histogram) | none | Checks the 5 ms p99 budget |
+| `breaker_state` | gateway, method | Breaker transitions over time: 0 closed, 1 half-open, 2 open |
+| `failovers_total` | from, to, reason (`soft_failure`, `confirmed_not_charged`) | How often failover saves a payment |
+| `unknown_resolution_seconds` (histogram) | gateway, resolved by (`poll`, `webhook`), outcome | How long unknown outcomes take |
+| `double_charges_detected_total`, `late_successes_detected_total` | gateway | Should stay near zero |
+| `payment_fees_minor_total`, `payment_captures_total` | strategy, gateway, currency | Cost per success: the first divided by the second |
+
+Money and state metrics are counted after the database commit (D-055). Labels come from small fixed sets, never payment ids.
 
 ### Tracing and logs
 

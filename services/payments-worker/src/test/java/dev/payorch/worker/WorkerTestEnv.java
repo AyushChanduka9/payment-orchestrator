@@ -4,6 +4,7 @@ import static dev.payorch.engine.testing.PostgresTestBase.DATA_SOURCE;
 import static dev.payorch.engine.testing.PostgresTestBase.JDBC;
 
 import dev.payorch.core.PaymentMethod;
+import dev.payorch.engine.EngineMetrics;
 import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
@@ -14,6 +15,7 @@ import dev.payorch.routing.GatewayHealth;
 import dev.payorch.routing.GatewayProfile;
 import dev.payorch.routing.PriorityRouter;
 import dev.payorch.routing.RoutingStats;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -27,8 +29,10 @@ final class WorkerTestEnv {
   final TransactionTemplate tx =
       new TransactionTemplate(new DataSourceTransactionManager(DATA_SOURCE));
   final Gateways gateways = new Gateways();
-  final OutcomeApplier applier = new JdbcOutcomeApplier(jdbc, tx);
-  final PaymentRepository payments = new PaymentRepository(jdbc);
+  final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  final EngineMetrics metrics = new EngineMetrics(meters);
+  final OutcomeApplier applier = new JdbcOutcomeApplier(jdbc, tx, metrics);
+  final PaymentRepository payments = new PaymentRepository(jdbc, metrics);
   final PaymentDriver driver;
 
   WorkerTestEnv() {
@@ -55,6 +59,7 @@ final class WorkerTestEnv {
             gateways.clients(),
             GatewayHealth.NONE,
             RoutingStats.NONE,
+            metrics,
             3,
             System::currentTimeMillis);
   }

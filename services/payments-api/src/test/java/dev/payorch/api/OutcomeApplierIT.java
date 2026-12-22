@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.payorch.core.AttemptOutcome;
 import dev.payorch.engine.ApplyResult;
 import dev.payorch.engine.ApplyResult.Kind;
+import dev.payorch.engine.EngineMetrics;
 import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.OutcomeReport;
@@ -26,7 +27,9 @@ class OutcomeApplierIT {
 
   final OutcomeApplier applier =
       new JdbcOutcomeApplier(
-          JDBC, new TransactionTemplate(new DataSourceTransactionManager(DATA_SOURCE)));
+          JDBC,
+          new TransactionTemplate(new DataSourceTransactionManager(DATA_SOURCE)),
+          EngineMetrics.NONE);
 
   static OutcomeReport report(AttemptOutcome o, String source) {
     return new OutcomeReport(o, "gw_ref", 400L, null, source);

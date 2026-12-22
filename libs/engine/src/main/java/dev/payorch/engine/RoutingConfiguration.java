@@ -22,6 +22,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class RoutingConfiguration {
 
   @Bean
+  EngineMetrics engineMetrics(MeterRegistry registry) {
+    return new EngineMetrics(registry);
+  }
+
+  @Bean
   RoutingRedis routingRedis(
       @Value("${spring.data.redis.host:localhost}") String host,
       @Value("${spring.data.redis.port:6379}") int port,
@@ -38,6 +43,11 @@ public class RoutingConfiguration {
             BreakerConfig.defaults(),
             System::currentTimeMillis,
             new Random()));
+  }
+
+  @Bean
+  GatewayGauges gatewayGauges(BreakerGatewayHealth health, GatewayClients clients) {
+    return new GatewayGauges(health, clients.byName().keySet().stream().sorted().toList());
   }
 
   @Bean

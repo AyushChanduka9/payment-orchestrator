@@ -1,5 +1,6 @@
 package dev.payorch.worker;
 
+import dev.payorch.engine.EngineMetrics;
 import dev.payorch.engine.GatewayClients;
 import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
@@ -62,17 +63,18 @@ class WorkerConfig {
   }
 
   @Bean
-  PaymentRepository paymentRepository(JdbcTemplate jdbc) {
-    return new PaymentRepository(jdbc);
+  PaymentRepository paymentRepository(JdbcTemplate jdbc, EngineMetrics metrics) {
+    return new PaymentRepository(jdbc, metrics);
   }
 
   @Bean
   OutcomeApplier outcomeApplier(
       JdbcTemplate jdbc,
       TransactionTemplate tx,
+      EngineMetrics metrics,
       @Value("${payorch.resolution.deadline:60s}") Duration deadline,
       @Value("${payorch.resolution.first-check-delay:1s}") Duration firstCheck) {
-    return new JdbcOutcomeApplier(jdbc, tx, deadline, firstCheck);
+    return new JdbcOutcomeApplier(jdbc, tx, metrics, deadline, firstCheck);
   }
 
   /** Same explicit timeouts as the API: no outbound call can hang forever. */
@@ -96,20 +98,38 @@ class WorkerConfig {
       Router router,
       GatewayClients gateways,
       BreakerGatewayHealth health,
-      RoutingStats stats) {
+      RoutingStats stats,
+      EngineMetrics metrics) {
     return new PaymentDriver(
-        tx, payments, applier, router, gateways, health, stats, 3, System::currentTimeMillis);
+        tx,
+        payments,
+        applier,
+        router,
+        gateways,
+        health,
+        stats,
+        metrics,
+        3,
+        System::currentTimeMillis);
   }
 
   @Bean
   StatusResolverJob statusResolverJob(
       JdbcTemplate jdbc,
       TransactionTemplate tx,
+      PaymentRepository payments,
       OutcomeApplier applier,
       PaymentDriver driver,
       GatewayClients gateways) {
     return new StatusResolverJob(
-        jdbc, tx, applier, driver, gateways, ResolverConfig.defaults(), new java.util.Random());
+        jdbc,
+        tx,
+        payments,
+        applier,
+        driver,
+        gateways,
+        ResolverConfig.defaults(),
+        new java.util.Random());
   }
 
   @Bean

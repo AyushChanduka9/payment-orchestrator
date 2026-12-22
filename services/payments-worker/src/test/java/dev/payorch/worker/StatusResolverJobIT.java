@@ -32,6 +32,7 @@ class StatusResolverJobIT {
         new StatusResolverJob(
             env.jdbc,
             env.tx,
+            env.payments,
             env.applier,
             env.driver,
             env.gateways.clients(),
@@ -185,6 +186,7 @@ class StatusResolverJobIT {
           new StatusResolverJob(
               env.jdbc,
               env.tx,
+              env.payments,
               env.applier,
               env.driver,
               env.gateways.clients(),

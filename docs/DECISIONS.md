@@ -284,3 +284,12 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 ### D-054: The end-to-end script makes a real double charge
 - The Phase 4 script inserted a `reversals` row by hand, so detection itself was never exercised live. The new ledger check exposed that: it reported a charge reversed that had never been booked.
 - Now alpha refuses a payment with a definite 429, beta captures it, and alpha then processes the charge after all and reports it with its own signed webhook.
+
+## Phase 7: Observability and dashboard
+
+### D-055: Metrics count what committed, once
+- An outcome can be applied inside a larger transaction (webhooks do that). Counting when the method returns would count payments that then roll back, so counters run in an after-commit hook. Tried the obvious way first: 7 of 8 tests passed and the rollback test failed.
+- `attempts_total` counts the FIRST answer to an attempt. An attempt that went unknown and later succeeded is one `unknown` here and one `succeeded` in `unknown_resolution_seconds`; counting it in both would inflate the success rate.
+- **Cost per success is two counters**, not one number. An average per server cannot be combined into an average over all servers; sums can.
+- The double-charge counters exist at zero from startup. Otherwise the first double charge creates the series at 1, and Prometheus sees no increase.
+- Counters live in memory: a crash between commit and count loses one. Metrics are for watching; Postgres stays the truth.

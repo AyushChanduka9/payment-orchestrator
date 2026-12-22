@@ -60,6 +60,7 @@ public class StatusResolverJob {
   public StatusResolverJob(
       JdbcTemplate jdbc,
       TransactionTemplate tx,
+      PaymentRepository payments,
       OutcomeApplier applier,
       PaymentDriver driver,
       GatewayClients gateways,
@@ -72,7 +73,7 @@ public class StatusResolverJob {
     this.gateways = gateways;
     this.config = config;
     this.random = random;
-    this.payments = new PaymentRepository(jdbc);
+    this.payments = payments;
   }
 
   /** Checks every attempt whose check is due; returns how many it checked. */

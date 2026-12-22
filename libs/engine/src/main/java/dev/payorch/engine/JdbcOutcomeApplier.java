@@ -3,6 +3,7 @@ package dev.payorch.engine;
 import dev.payorch.core.AttemptState;
 import dev.payorch.core.OutcomeDecider;
 import dev.payorch.core.OutcomeDecision;
+import dev.payorch.core.PaymentMethod;
 import dev.payorch.core.PaymentState;
 import dev.payorch.core.UuidV7Generator;
 import java.util.List;
@@ -30,12 +31,13 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
 
   private final JdbcTemplate jdbc;
   private final TransactionTemplate tx;
+  private final EngineMetrics metrics;
 
   private final java.time.Duration resolutionDeadline;
   private final java.time.Duration firstCheckDelay;
 
-  public JdbcOutcomeApplier(JdbcTemplate jdbc, TransactionTemplate tx) {
-    this(jdbc, tx, java.time.Duration.ofSeconds(60), java.time.Duration.ofSeconds(1));
+  public JdbcOutcomeApplier(JdbcTemplate jdbc, TransactionTemplate tx, EngineMetrics metrics) {
+    this(jdbc, tx, metrics, java.time.Duration.ofSeconds(60), java.time.Duration.ofSeconds(1));
   }
 
   /**
@@ -45,10 +47,12 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
   public JdbcOutcomeApplier(
       JdbcTemplate jdbc,
       TransactionTemplate tx,
+      EngineMetrics metrics,
       java.time.Duration resolutionDeadline,
       java.time.Duration firstCheckDelay) {
     this.jdbc = jdbc;
     this.tx = tx;
+    this.metrics = metrics;
     this.resolutionDeadline = resolutionDeadline;
     this.firstCheckDelay = firstCheckDelay;
   }
@@ -65,7 +69,12 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
       UUID capturedAttemptId,
       UUID merchantId,
       long amountMinor,
-      String currency) {}
+      String currency,
+      PaymentMethod method,
+      String instrument) {}
+
+  private record Attempt(
+      UUID id, AttemptState state, String gateway, String strategy, Long unknownForMs) {}
 
   private ApplyResult apply(UUID attemptId, OutcomeReport report) {
     List<UUID> owner =
@@ -78,8 +87,8 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
 
     Locked payment =
         jdbc.queryForObject(
-            "SELECT id, state, version, captured_attempt_id, merchant_id, amount_minor, currency"
-                + " FROM payments WHERE id = ? FOR UPDATE",
+            "SELECT id, state, version, captured_attempt_id, merchant_id, amount_minor, currency,"
+                + " method, instrument FROM payments WHERE id = ? FOR UPDATE",
             (rs, i) ->
                 new Locked(
                     rs.getObject("id", UUID.class),
@@ -88,14 +97,27 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
                     rs.getObject("captured_attempt_id", UUID.class),
                     rs.getObject("merchant_id", UUID.class),
                     rs.getLong("amount_minor"),
-                    rs.getString("currency")),
+                    rs.getString("currency"),
+                    PaymentMethod.fromDb(rs.getString("method")),
+                    rs.getString("instrument")),
             paymentId);
-    AttemptState attempt =
-        AttemptState.fromDb(
-            jdbc.queryForObject(
-                "SELECT state FROM payment_attempts WHERE id = ?", String.class, attemptId));
+    Attempt attempt =
+        jdbc.queryForObject(
+            "SELECT a.state, a.gateway, d.strategy, (extract(epoch FROM"
+                + " now() - COALESCE(a.unknown_at, a.updated_at)) * 1000)::bigint AS unknown_ms"
+                + " FROM payment_attempts a LEFT JOIN routing_decisions d ON d.attempt_id = a.id"
+                + " WHERE a.id = ?",
+            (rs, i) ->
+                new Attempt(
+                    attemptId,
+                    AttemptState.fromDb(rs.getString("state")),
+                    rs.getString("gateway"),
+                    rs.getString("strategy"),
+                    rs.getLong("unknown_ms")),
+            attemptId);
 
-    OutcomeDecision decision = OutcomeDecider.decide(payment.state(), attempt, report.outcome());
+    OutcomeDecision decision =
+        OutcomeDecider.decide(payment.state(), attempt.state(), report.outcome());
     return switch (decision) {
       case OutcomeDecision.Duplicate d ->
           new ApplyResult(ApplyResult.Kind.DUPLICATE, payment.state(), "already known");
@@ -105,23 +127,20 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
             paymentId,
             attemptId,
             payment.state(),
-            attempt,
+            attempt.state(),
             report.outcome(),
             report.source(),
             c.reason());
         yield new ApplyResult(ApplyResult.Kind.CONFLICT, payment.state(), c.reason());
       }
-      case OutcomeDecision.Apply a -> applyChange(payment, attemptId, attempt, report, a);
-      case OutcomeDecision.LateSuccess l -> lateSuccess(payment, attemptId, attempt, report, l);
+      case OutcomeDecision.Apply a -> applyChange(payment, attempt, report, a);
+      case OutcomeDecision.LateSuccess l -> lateSuccess(payment, attempt, report, l);
     };
   }
 
   private ApplyResult applyChange(
-      Locked payment,
-      UUID attemptId,
-      AttemptState oldAttempt,
-      OutcomeReport report,
-      OutcomeDecision.Apply a) {
+      Locked payment, Attempt attempt, OutcomeReport report, OutcomeDecision.Apply a) {
+    UUID attemptId = attempt.id();
     // All times come from the DATABASE clock (now()), never the JVM's: they are compared against
     // now() in SQL by the worker, and the two clocks are not guaranteed to agree.
     boolean settled = a.newAttempt() != AttemptState.UNKNOWN;
@@ -131,6 +150,7 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
             "UPDATE payment_attempts SET state = ?, gateway_ref = COALESCE(?, gateway_ref), fee_minor = ?,"
                 + " failure_class = ?, failure_code = ?, updated_at = now(),"
                 + " completed_at = CASE WHEN ? THEN now() ELSE completed_at END,"
+                + " unknown_at = CASE WHEN ? THEN now() ELSE unknown_at END,"
                 + " next_check_at = CASE WHEN ? THEN now() + make_interval(secs => ?) ELSE NULL END"
                 + " WHERE id = ? AND state = ?",
             a.newAttempt().db(),
@@ -140,9 +160,10 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
             report.code(),
             settled,
             a.newAttempt() == AttemptState.UNKNOWN,
+            a.newAttempt() == AttemptState.UNKNOWN,
             firstCheckDelay.toMillis() / 1000.0,
             attemptId,
-            oldAttempt.db());
+            attempt.state().db());
 
     String failureReason =
         a.newPayment() == PaymentState.FAILED
@@ -175,11 +196,17 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
           jdbc,
           attemptId,
           payment.paymentId(),
-          gatewayOf(attemptId),
+          attempt.gateway(),
           payment.merchantId(),
           money(payment, report));
     }
     OutboxWriter.writeForState(jdbc, payment.paymentId(), attemptId, a.newPayment());
+    count(payment, attempt, a.newAttempt(), report);
+    metrics.paymentReached(a.newPayment(), payment.method());
+    if (a.newAttempt() == AttemptState.SUCCEEDED) {
+      metrics.captured(
+          attempt.strategy(), attempt.gateway(), payment.currency(), money(payment, report).fee());
+    }
     return new ApplyResult(ApplyResult.Kind.APPLIED, a.newPayment(), report.source());
   }
 
@@ -189,17 +216,14 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
    * transaction, so a crash can never leave a real charge with no reversal queued.
    */
   private ApplyResult lateSuccess(
-      Locked payment,
-      UUID attemptId,
-      AttemptState oldAttempt,
-      OutcomeReport report,
-      OutcomeDecision.LateSuccess late) {
+      Locked payment, Attempt attempt, OutcomeReport report, OutcomeDecision.LateSuccess late) {
+    UUID attemptId = attempt.id();
     boolean doubleCharge =
         (payment.state() == PaymentState.CAPTURED || payment.state() == PaymentState.REFUNDED)
             && payment.capturedAttemptId() != null
             && !payment.capturedAttemptId().equals(attemptId);
     String reason = doubleCharge ? "double_charge" : "late_success";
-    String gateway = gatewayOf(attemptId);
+    String gateway = attempt.gateway();
 
     int updated =
         jdbc.update(
@@ -208,7 +232,7 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
             report.gatewayRef(),
             report.feeMinor(),
             attemptId,
-            oldAttempt.db());
+            attempt.state().db());
     if (updated != 1) {
       throw new IllegalStateException("guarded update missed for late success on " + attemptId);
     }
@@ -236,6 +260,8 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
             + "\",\"reason\":\""
             + reason
             + "\"}");
+    count(payment, attempt, AttemptState.SUCCEEDED, report);
+    metrics.unexpectedCharge(gateway, doubleCharge);
     log.error(
         "{}: payment={} state={} attempt={} gateway={} source={} ({}). Reversal {} scheduled.",
         doubleCharge ? "DOUBLE CHARGE DETECTED" : "LATE SUCCESS DETECTED",
@@ -249,9 +275,18 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
     return new ApplyResult(ApplyResult.Kind.LATE_SUCCESS, payment.state(), reason);
   }
 
-  private String gatewayOf(UUID attemptId) {
-    return jdbc.queryForObject(
-        "SELECT gateway FROM payment_attempts WHERE id = ?", String.class, attemptId);
+  /** What the metrics learn from an outcome; they record it once the transaction commits. */
+  private void count(Locked payment, Attempt attempt, AttemptState now, OutcomeReport report) {
+    if (attempt.state() == AttemptState.PENDING) {
+      metrics.attemptAnswered(attempt.gateway(), payment.method(), payment.instrument(), now);
+    }
+    if (attempt.state() == AttemptState.UNKNOWN && now != AttemptState.UNKNOWN) {
+      metrics.unknownResolved(
+          attempt.gateway(),
+          report.source(),
+          now,
+          java.time.Duration.ofMillis(attempt.unknownForMs()));
+    }
   }
 
   /** A gateway that reports no fee is booked as fee 0; reconciliation flags it if that is wrong. */

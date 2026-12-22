@@ -203,4 +203,31 @@ class RoutingApiIT {
       JDBC.update("update gateway_configs set enabled = true where gateway = 'gamma'");
     }
   }
+
+  @Test
+  void prometheusShowsEveryBusinessMetricOfTheSpec() throws Exception {
+    gateways.alpha.behaviour =
+        c -> new GatewayResult.Failed(GatewayResult.Failed.Kind.CONFIG, "bad_credentials");
+    pay(); // a config error trips alpha's breaker and fails over
+    Thread.sleep(1_100); // the breaker gauge reads Redis at most once a second
+    String text = http.getForObject("/actuator/prometheus", String.class);
+    assertThat(text)
+        .contains("payments_total{", "attempts_total{", "failovers_total{")
+        .contains("attempt_latency_seconds_bucket{", "routing_latency_seconds_bucket{")
+        .contains("routing_decisions_total{", "payment_fees_minor_total{")
+        .contains("payment_captures_total{");
+    assertThat(sample(text, "breaker_state{", "gateway=\"alpha\"", "method=\"card\"")).isEqualTo(2);
+    assertThat(sample(text, "breaker_state{", "gateway=\"beta\"", "method=\"card\"")).isEqualTo(0);
+    // Exists from the start: a series that only appears with the first double charge starts at 1,
+    // and Prometheus cannot see an increase in that.
+    assertThat(sample(text, "double_charges_detected_total{", "gateway=\"beta\"")).isEqualTo(0);
+  }
+
+  static double sample(String text, String name, String... labels) {
+    return text.lines()
+        .filter(l -> l.startsWith(name) && java.util.Arrays.stream(labels).allMatch(l::contains))
+        .mapToDouble(l -> Double.parseDouble(l.substring(l.lastIndexOf(' ') + 1)))
+        .findFirst()
+        .orElse(Double.NaN);
+  }
 }

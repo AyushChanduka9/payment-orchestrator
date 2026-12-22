@@ -5,6 +5,7 @@ import dev.payorch.api.idempotency.IdempotencyRepository;
 import dev.payorch.api.payment.PaymentService;
 import dev.payorch.api.payment.RefundService;
 import dev.payorch.api.webhook.WebhookService;
+import dev.payorch.engine.EngineMetrics;
 import dev.payorch.engine.GatewayClients;
 import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
@@ -38,8 +39,8 @@ class AppConfig {
   }
 
   @Bean
-  PaymentRepository paymentRepository(JdbcTemplate jdbc) {
-    return new PaymentRepository(jdbc);
+  PaymentRepository paymentRepository(JdbcTemplate jdbc, EngineMetrics metrics) {
+    return new PaymentRepository(jdbc, metrics);
   }
 
   @Bean
@@ -52,9 +53,10 @@ class AppConfig {
   OutcomeApplier outcomeApplier(
       JdbcTemplate jdbc,
       TransactionTemplate tx,
+      EngineMetrics metrics,
       @Value("${payorch.resolution.deadline:60s}") Duration deadline,
       @Value("${payorch.resolution.first-check-delay:1s}") Duration firstCheck) {
-    return new JdbcOutcomeApplier(jdbc, tx, deadline, firstCheck);
+    return new JdbcOutcomeApplier(jdbc, tx, metrics, deadline, firstCheck);
   }
 
   /** Every outbound call has explicit connect and read timeouts. */
@@ -78,9 +80,19 @@ class AppConfig {
       Router router,
       GatewayClients gateways,
       BreakerGatewayHealth health,
-      RoutingStats stats) {
+      RoutingStats stats,
+      EngineMetrics metrics) {
     return new PaymentDriver(
-        tx, payments, applier, router, gateways, health, stats, 3, System::currentTimeMillis);
+        tx,
+        payments,
+        applier,
+        router,
+        gateways,
+        health,
+        stats,
+        metrics,
+        3,
+        System::currentTimeMillis);
   }
 
   @Bean

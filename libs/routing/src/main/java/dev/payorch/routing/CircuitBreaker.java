@@ -99,6 +99,14 @@ public final class CircuitBreaker {
     store.save(key, new Snapshot(State.OPEN, clock.getAsLong(), 0));
   }
 
+  /** The stored state of several keys, for display; unlike {@link #admitAll} it changes nothing. */
+  public Map<String, State> states(List<String> keys) {
+    Map<String, Snapshot> snapshots = store.loadAll(keys);
+    Map<String, State> out = new LinkedHashMap<>();
+    for (String k : keys) out.put(k, snapshots.getOrDefault(k, Snapshot.closed(0)).state());
+    return out;
+  }
+
   public State state(String key) {
     return snapshot(key).state();
   }

@@ -7,6 +7,7 @@ import dev.payorch.core.GatewayResult;
 import dev.payorch.core.Money;
 import dev.payorch.core.PaymentEvent;
 import dev.payorch.core.PaymentState;
+import dev.payorch.engine.PaymentRepository.AttemptRow;
 import dev.payorch.engine.PaymentRepository.PaymentRow;
 import dev.payorch.gateway.ChargeCommand;
 import dev.payorch.observability.LogContext;
@@ -16,6 +17,8 @@ import dev.payorch.routing.Router;
 import dev.payorch.routing.RoutingDecision;
 import dev.payorch.routing.RoutingRequest;
 import dev.payorch.routing.RoutingStats;
+import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
@@ -43,6 +46,7 @@ public class PaymentDriver {
   private final GatewayClients gateways;
   private final GatewayHealth health;
   private final RoutingStats stats;
+  private final EngineMetrics metrics;
   private final int maxAttempts;
   private final LongSupplier clock;
 
@@ -54,6 +58,7 @@ public class PaymentDriver {
       GatewayClients gateways,
       GatewayHealth health,
       RoutingStats stats,
+      EngineMetrics metrics,
       int maxAttempts,
       LongSupplier clock) {
     this.tx = tx;
@@ -63,6 +68,7 @@ public class PaymentDriver {
     this.gateways = gateways;
     this.health = health;
     this.stats = stats;
+    this.metrics = metrics;
     this.maxAttempts = maxAttempts;
     this.clock = clock;
   }
@@ -119,7 +125,8 @@ public class PaymentDriver {
 
   /** Returns false if another thread started the next attempt first. */
   private boolean route(PaymentRow p) {
-    int attemptsSoFar = payments.attempts(p.id()).size();
+    List<AttemptRow> before = payments.attempts(p.id());
+    int attemptsSoFar = before.size();
     RoutingDecision decision =
         attemptsSoFar >= maxAttempts
             ? null
@@ -145,7 +152,13 @@ public class PaymentDriver {
       return false;
     }
     String gateway = decision.chosen();
+    if (!before.isEmpty()) {
+      AttemptRow last = before.get(before.size() - 1);
+      metrics.failover(
+          last.gateway(), gateway, last.wasUnknown() ? "confirmed_not_charged" : "soft_failure");
+    }
     try (LogContext ignored = LogContext.forAttempt(p.id(), attemptId)) {
+      long calledAt = System.nanoTime();
       GatewayResult result =
           gateways
               .get(gateway)
@@ -156,6 +169,7 @@ public class PaymentDriver {
                       p.method(),
                       p.instrument(),
                       p.customerRef()));
+      metrics.attemptLatency(gateway, p.method(), Duration.ofNanos(System.nanoTime() - calledAt));
       FailureAction action = FailureClassifier.classify(result);
       health.record(gateway, p.method(), isGatewayFault(result));
       if (!(result instanceof GatewayResult.Declined)) {

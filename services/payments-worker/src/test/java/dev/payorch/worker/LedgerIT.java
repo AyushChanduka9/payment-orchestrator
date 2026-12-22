@@ -88,6 +88,7 @@ class LedgerIT {
     new StatusResolverJob(
             env.jdbc,
             env.tx,
+            env.payments,
             env.applier,
             env.driver,
             env.gateways.clients(),

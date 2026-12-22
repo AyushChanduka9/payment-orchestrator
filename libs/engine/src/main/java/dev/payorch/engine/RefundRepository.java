@@ -26,7 +26,7 @@ public class RefundRepository {
 
   public RefundRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
-    this.payments = new PaymentRepository(jdbc);
+    this.payments = new PaymentRepository(jdbc, EngineMetrics.NONE);
   }
 
   private record Refund(

@@ -31,7 +31,8 @@ public class PaymentRepository {
       PaymentState state,
       int version) {}
 
-  public record AttemptRow(UUID id, String gateway, int attemptNo, String state) {}
+  public record AttemptRow(
+      UUID id, String gateway, int attemptNo, String state, boolean wasUnknown) {}
 
   /** Another thread moved the payment on between our read and our write. */
   public static final class LostRace extends RuntimeException {
@@ -44,9 +45,11 @@ public class PaymentRepository {
       new ObjectMapper().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
 
   private final JdbcTemplate jdbc;
+  private final EngineMetrics metrics;
 
-  public PaymentRepository(JdbcTemplate jdbc) {
+  public PaymentRepository(JdbcTemplate jdbc, EngineMetrics metrics) {
     this.jdbc = jdbc;
+    this.metrics = metrics;
   }
 
   /** A payment as the merchant asked for it. */
@@ -104,13 +107,15 @@ public class PaymentRepository {
 
   public List<AttemptRow> attempts(UUID paymentId) {
     return jdbc.query(
-        "SELECT id, gateway, attempt_no, state FROM payment_attempts WHERE payment_id = ? ORDER BY attempt_no",
+        "SELECT id, gateway, attempt_no, state, unknown_at IS NOT NULL AS was_unknown"
+            + " FROM payment_attempts WHERE payment_id = ? ORDER BY attempt_no",
         (rs, i) ->
             new AttemptRow(
                 rs.getObject("id", UUID.class),
                 rs.getString("gateway"),
                 rs.getInt("attempt_no"),
-                rs.getString("state")),
+                rs.getString("state"),
+                rs.getBoolean("was_unknown")),
         paymentId);
   }
 
@@ -146,6 +151,7 @@ public class PaymentRepository {
             from.version());
     if (rows == 1) {
       OutboxWriter.writeForState(jdbc, from.id(), null, to);
+      metrics.paymentReached(to, from.method());
     }
     return rows == 1;
   }

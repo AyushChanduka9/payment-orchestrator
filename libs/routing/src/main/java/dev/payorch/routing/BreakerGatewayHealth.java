@@ -33,6 +33,15 @@ public final class BreakerGatewayHealth implements GatewayHealth, GatewayAvailab
     return out;
   }
 
+  /** Breaker state per gateway for one method, for display. Redis down reads as closed. */
+  public Map<String, BreakerStore.State> states(List<String> gateways, PaymentMethod method) {
+    Map<String, BreakerStore.State> byKey =
+        breaker.states(gateways.stream().map(g -> key(g, method)).toList());
+    Map<String, BreakerStore.State> out = new LinkedHashMap<>();
+    for (String g : gateways) out.put(g, byKey.get(key(g, method)));
+    return out;
+  }
+
   @Override
   public void record(String gateway, PaymentMethod method, boolean failure) {
     breaker.record(key(gateway, method), failure);
