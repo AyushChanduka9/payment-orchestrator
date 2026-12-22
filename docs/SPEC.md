@@ -333,7 +333,7 @@ Scenarios are versioned files in `bench/scenarios/`, each a timeline of config c
 - **ghost storm:** a high ghost-success rate on one gateway, to stress double-charge detection.
 - **cost tradeoff:** a cheaper gateway that is slightly less reliable, to test the cost-aware strategy.
 
-`POST /sim/scenarios/{name}/start` runs a scenario; the simulator exposes its ground truth (what really happened to every charge) for the invariant checker and the benchmark reports.
+`POST /sim/scenarios/{name}/start` runs a scenario; the simulator exposes its ground truth (what really happened to every charge) for the invariant checker and the benchmark reports. `POST /sim/drive/{name}/start` runs a scenario and also sends its payments to the engine, one run at a time; the dashboard uses it (D-059). `live-demo` is a seventh, three-minute scenario for showing a degradation live; the six above are the ones for tests and benchmarks.
 
 ## Ledger and reconciliation-lite
 
@@ -393,6 +393,8 @@ OpenTelemetry spans for the API request, routing decision, each gateway call, st
 - **Payment explorer:** search a payment, see its attempt timeline, the routing decision with scores, webhooks received and ledger lines.
 - **Exceptions:** `needs_review` payments, double-charge detections and reconciliation exceptions.
 - **Scenario control:** start a simulator scenario and watch the system react.
+
+The browser only talks to the dashboard's own server, which holds the admin key and asks the engine, the simulator and Prometheus. Pages poll every 2 seconds. There is no login: the dashboard is bound to `127.0.0.1` and must get a login or stay private before any deployment (D-058).
 
 ## Testing, chaos and benchmarks
 

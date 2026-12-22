@@ -306,3 +306,17 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 - Switching off the last enabled gateway of a method is refused. The check locks all rows first: two operators switching off different gateways at the same moment must see each other.
 - Admin routes have their own filter, registered by URL pattern, so the server's own path handling decides what is an admin route. Gateway webhooks share the `/v1/gateways` prefix and are exempt: they are checked by signature.
 - The dev admin key is a published default, like the dev merchant key. Phase 10 must set a real one.
+
+### D-058: The dashboard: a server in the middle, polling, no login
+- **The browser never gets the admin key.** It talks to the Next.js server, which adds the key. A test builds the real dashboard, searches every file a browser can download, and checks every page and API answer for the key. Leaking the header name on purpose makes that test fail.
+- **The browser names a chart, it does not send a query.** An open Prometheus proxy would let anyone with the page run any query.
+- **Polling every 2 seconds, no WebSockets.** Prometheus only has new numbers every 2 seconds anyway. The next request waits for the previous answer, so a slow server gets fewer requests, not a pile.
+- **No login, this machine only.** That alone is not enough: any website open in the same browser is on this machine too. Changes are therefore accepted only from the dashboard's own origin (against cross-site request forgery) and only local host names are answered (against DNS rebinding). All other ports in `docker-compose.yml` are now bound to `127.0.0.1` as well, because the admin API behind them uses a published dev key.
+- **Charts over time come from Prometheus, payments from Postgres.** Metrics are cheap to read over time but can never list payments; Postgres is the opposite.
+- **A rate needs data.** The success-rate chart shows a gap when a gateway had fewer than 5 attempts in 15 seconds. Without this, one or two attempts made the line jump between 0% and 100%.
+- **Known gap:** often no reason is shown for a failed or declined attempt. The gateway's webhook tends to arrive before its HTTP answer and carries no reason code, and the later answer changes nothing.
+
+### D-059: A scenario run started from the dashboard follows its payments to the end
+- The code that sends a scenario's traffic was a command-line script. It is now shared: the simulator can run it too, so one click starts the scenario and its traffic together. The simulator already holds the scenarios and the clock; a second service for this would add nothing.
+- **One run at a time, and the next has to wait until every payment has settled.** Starting a scenario resets the simulator. A gateway that has forgotten a charge would tell the engine "never charged" about a charge that happened, and the engine would rightly believe it and fail over. The other endpoints that reset the simulator are locked during a run for the same reason.
+- "Stop" ends the traffic and puts the gateways back to normal, but leaves charges and webhooks in flight alone.

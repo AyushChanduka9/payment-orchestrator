@@ -1,0 +1,7 @@
+live-demo started from the dashboard, seed 42, 2026-12-22, one laptop
+scenario live-demo: 3679 sent, 0 request errors, payments {'captured': '3528', 'failed': '151'}
+charged at the gateways: 3528, succeeded in Postgres: 3528, metrics since the API started: {'captured': '3528', 'failed': '151'}
+PASS every payment sent is in Postgres
+PASS every charge at a gateway belongs to an attempt
+PASS attempts we call succeeded = attempts really charged
+PASS no payment was charged twice
