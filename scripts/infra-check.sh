@@ -15,6 +15,7 @@ for part in bootstrap stack modules/service; do
   echo "== $part: tests (AWS is mocked)"
   tool $part hashicorp/terraform:1.17.3 test
 done
-echo "== lint";     tool . --entrypoint sh ghcr.io/terraform-linters/tflint:v0.66.0 -c "tflint --init >/dev/null && tflint --recursive --config=/tf/.tflint.hcl"
+# GITHUB_TOKEN, if set, avoids the low download limit for anonymous users that CI machines share.
+echo "== lint";     tool . -e GITHUB_TOKEN --entrypoint sh ghcr.io/terraform-linters/tflint:v0.66.0 -c "tflint --init >/dev/null && tflint --recursive --config=/tf/.tflint.hcl"
 echo "== security"; tool . aquasec/trivy:0.77.0 config --quiet --exit-code 1 --severity HIGH,CRITICAL --ignorefile /tf/.trivyignore --skip-dirs '**/.terraform' .
 echo "all infrastructure checks passed"

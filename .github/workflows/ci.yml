@@ -69,6 +69,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/infra-check.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   plan:
     name: Terraform plan
