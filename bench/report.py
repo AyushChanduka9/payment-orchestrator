@@ -37,7 +37,7 @@ def hold():
     d = load("load-hold.json")
     r = d["runs"][0]
     return table(["Payments/s", "Minutes", "Sent", "p50 ms", "p95 ms", "p99 ms", "Failed", "Refused", "Invariant violations"],
-                 [[r["rate"], 5, r["sent"], *(r["own_ms"][f"p({p})"] for p in (50, 95, 99)), r["failed"], r["refused"], d["invariant_violations"]]]) + source(d)
+                 [[r["rate"], 5, r["requests"], *(r["own_ms"][f"p({p})"] for p in (50, 95, 99)), r["failed"], r["refused"], d["invariant_violations"]]]) + source(d)
 
 
 def routing():
@@ -50,7 +50,7 @@ def routing():
 
 def overload():
     d = load("load-overload.json")
-    rows = [[r["variant"], r["rate"], r["sent"], r["refused"], r["failed"], r["not_sent"], *(r["own_ms"][f"p({p})"] for p in (50, 99))] for r in d["runs"]]
+    rows = [[r["variant"], r["rate"], r["requests"], r["refused"], r["failed"], r["not_sent"], *(r["own_ms"][f"p({p})"] for p in (50, 99))] for r in d["runs"]]
     return table(["Variant", "Offered/s", "Sent", "Refused with 503", "Failed", "Client could not send", "p50 ms", "p99 ms"], rows) + source(d)
 
 
@@ -71,6 +71,14 @@ def scenario_files(name):
     return [load(f"strategies/{p.name}") for p in sorted((RAW / "strategies").glob(f"{name}-*.json"), key=lambda p: int(p.stem.rsplit("-", 1)[1]))]
 
 
+def runs_source():
+    ds = [load(f"strategies/{p.name}") for p in sorted((RAW / "strategies").glob("*.json"))]
+    unique = {source(d) for d in ds}
+    if len(unique) != 1:
+        sys.exit(f"the strategy files come from different runs: {unique}")
+    return unique.pop()
+
+
 def pct(x):
     return "-" if x is None else f"{x:.2%}"
 
@@ -83,7 +91,7 @@ def strategies():
                 o = r["overall"]
                 rows.append([name, r["seed"], r["strategy"], o["payments"], pct(o["success_rate"]), pct(o["first_attempt_success_rate"]),
                              o["fee_per_success_minor"], o["failovers_per_1000"], r["invariant_violations"]])
-    return table(["Scenario", "Seed", "Strategy", "Payments", "Success", "First try", "Fee per success (paise)", "Failovers / 1,000", "Violations"], rows)
+    return table(["Scenario", "Seed", "Strategy", "Payments", "Success", "First try", "Fee per success (paise)", "Failovers / 1,000", "Violations"], rows) + runs_source()
 
 
 def degradation():
@@ -93,7 +101,7 @@ def degradation():
             b, a = r["during_degradation"], r["before_and_after"]
             rows.append([r["seed"], r["strategy"], pct(b["success_rate"]), pct(b["first_attempt_success_rate"]), b["failovers_per_1000"],
                          b["seconds_to_verdict_p95"], pct(a["success_rate"])])
-    return table(["Seed", "Strategy", "Success while alpha is bad", "First try", "Failovers / 1,000", "p95 seconds to a verdict", "Success before and after"], rows)
+    return table(["Seed", "Strategy", "Success while alpha is bad", "First try", "Failovers / 1,000", "p95 seconds to a verdict", "Success before and after"], rows) + runs_source()
 
 
 def recovery():
@@ -104,7 +112,7 @@ def recovery():
             show = lambda v: "never" if v is None else v
             rows.append([r["seed"], r["strategy"], f"{t['normal_alpha_share']:.0%}", show(t["seconds_until_share_halved"]), show(t["seconds_until_share_below_10_percent"]),
                          show(t["seconds_until_half_is_back"]), show(t["seconds_until_80_percent_is_back"])])
-    return table(["Seed", "Strategy", "Alpha's normal share", "s until halved", "s until below 10%", "s until half is back", "s until 80% is back"], rows)
+    return table(["Seed", "Strategy", "Alpha's normal share", "s until halved", "s until below 10%", "s until half is back", "s until 80% is back"], rows) + runs_source()
 
 
 def money():
@@ -112,10 +120,11 @@ def money():
     for name in ("steady", "degradation", "flapping", "bank-outage", "ghost-storm", "cost-tradeoff"):
         for d in scenario_files(name):
             rows.append([name, d["runs"][0]["seed"], sum(r["overall"]["payments"] for r in d["runs"]),
+                         round(statistics.mean(r["overall"]["unknown_per_1000"] for r in d["runs"]), 1),
                          sum(int(n) for r in d["runs"] for k, n in r["reversals"].items()),
                          sum(int(n) for r in d["runs"] for k, n in r["reversals"].items() if k.endswith(" done")),
                          sum(r["states"].get("needs_review", 0) for r in d["runs"]), sum(r["invariant_violations"] for r in d["runs"])])
-    return table(["Scenario", "Seed", "Payments (3 strategies)", "Unwanted charges found", "of these reversed", "Left for a human", "Invariant violations"], rows)
+    return table(["Scenario", "Seed", "Payments (3 strategies)", "Uncertain charges / 1,000", "Unwanted charges found", "of these reversed", "Left for a human", "Invariant violations"], rows) + runs_source()
 
 
 TABLES = {f.__name__: f for f in (steps, hold, routing, overload, costs, strategies, degradation, recovery, money)}

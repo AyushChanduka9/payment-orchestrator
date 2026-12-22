@@ -1,0 +1,516 @@
+{
+ "commit": "37121a3",
+ "date": "2026-12-22T09:10Z",
+ "hardware": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 12 threads; Docker: 12 CPUs, 7.6 GB",
+ "command": "python bench/load-test.py costs --rate 80",
+ "gateway_ms": 50,
+ "targets": "p99 of own time below (100, 250) ms, no errors, nothing refused",
+ "runs": [
+  {
+   "variant": "normal",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3201,
+   "per_second": 79.8,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 119.2,
+    "p(95)": 158.3,
+    "p(99)": 214.2,
+    "max": 342.9
+   },
+   "own_ms": {
+    "p(50)": 69.2,
+    "p(95)": 108.3,
+    "p(99)": 164.2
+   },
+   "routing": {
+    "decisions": 3201,
+    "mean_ms": 2.136,
+    "under_1_ms": 0.11278,
+    "under_2_ms": 0.53577,
+    "under_3_ms": 0.83724,
+    "under_5_ms": 0.97407,
+    "under_10_ms": 0.99781,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 7,
+   "cpu_percent_avg": {
+    "payments-api": 257,
+    "payments-worker": 38,
+    "postgres": 205,
+    "redis": 25,
+    "simulator": 52
+   },
+   "targets_met_ms": [
+    250
+   ]
+  },
+  {
+   "variant": "no ledger triggers",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3200,
+   "per_second": 79.8,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 116.6,
+    "p(95)": 160.1,
+    "p(99)": 239.1,
+    "max": 341.5
+   },
+   "own_ms": {
+    "p(50)": 66.6,
+    "p(95)": 110.1,
+    "p(99)": 189.1
+   },
+   "routing": {
+    "decisions": 3200,
+    "mean_ms": 2.114,
+    "under_1_ms": 0.1675,
+    "under_2_ms": 0.54937,
+    "under_3_ms": 0.83969,
+    "under_5_ms": 0.97188,
+    "under_10_ms": 0.99625,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 263,
+    "payments-worker": 34,
+    "postgres": 197,
+    "redis": 26,
+    "simulator": 47
+   },
+   "targets_met_ms": [
+    250
+   ]
+  },
+  {
+   "variant": "normal",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3201,
+   "per_second": 79.8,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 115.6,
+    "p(95)": 149.4,
+    "p(99)": 177.6,
+    "max": 243.8
+   },
+   "own_ms": {
+    "p(50)": 65.6,
+    "p(95)": 99.4,
+    "p(99)": 127.6
+   },
+   "routing": {
+    "decisions": 3201,
+    "mean_ms": 1.974,
+    "under_1_ms": 0.16276,
+    "under_2_ms": 0.58044,
+    "under_3_ms": 0.86067,
+    "under_5_ms": 0.98907,
+    "under_10_ms": 0.99906,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 249,
+    "payments-worker": 29,
+    "postgres": 194,
+    "redis": 25,
+    "simulator": 46
+   },
+   "targets_met_ms": [
+    250
+   ]
+  },
+  {
+   "variant": "no ledger triggers",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3201,
+   "per_second": 79.8,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 114.9,
+    "p(95)": 148.5,
+    "p(99)": 199.8,
+    "max": 292.4
+   },
+   "own_ms": {
+    "p(50)": 64.9,
+    "p(95)": 98.5,
+    "p(99)": 149.8
+   },
+   "routing": {
+    "decisions": 3201,
+    "mean_ms": 2.036,
+    "under_1_ms": 0.14902,
+    "under_2_ms": 0.54389,
+    "under_3_ms": 0.85098,
+    "under_5_ms": 0.98344,
+    "under_10_ms": 0.99938,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 258,
+    "payments-worker": 32,
+    "postgres": 189,
+    "redis": 25,
+    "simulator": 48
+   },
+   "targets_met_ms": [
+    250
+   ]
+  },
+  {
+   "variant": "normal",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3201,
+   "per_second": 79.8,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 125.3,
+    "p(95)": 181.8,
+    "p(99)": 247.5,
+    "max": 378.9
+   },
+   "own_ms": {
+    "p(50)": 75.3,
+    "p(95)": 131.8,
+    "p(99)": 197.5
+   },
+   "routing": {
+    "decisions": 3201,
+    "mean_ms": 2.255,
+    "under_1_ms": 0.11746,
+    "under_2_ms": 0.50484,
+    "under_3_ms": 0.78913,
+    "under_5_ms": 0.96657,
+    "under_10_ms": 0.99594,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 258,
+    "payments-worker": 31,
+    "postgres": 231,
+    "redis": 26,
+    "simulator": 49
+   },
+   "targets_met_ms": [
+    250
+   ]
+  },
+  {
+   "variant": "no ledger triggers",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3201,
+   "per_second": 79.8,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 133.2,
+    "p(95)": 228.5,
+    "p(99)": 368.3,
+    "max": 608.9
+   },
+   "own_ms": {
+    "p(50)": 83.2,
+    "p(95)": 178.5,
+    "p(99)": 318.3
+   },
+   "routing": {
+    "decisions": 3201,
+    "mean_ms": 2.365,
+    "under_1_ms": 0.1059,
+    "under_2_ms": 0.48016,
+    "under_3_ms": 0.76664,
+    "under_5_ms": 0.94783,
+    "under_10_ms": 0.99813,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 8,
+   "cpu_percent_avg": {
+    "payments-api": 257,
+    "payments-worker": 31,
+    "postgres": 205,
+    "redis": 25,
+    "simulator": 48
+   },
+   "targets_met_ms": []
+  },
+  {
+   "variant": "no tracing agent",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3201,
+   "per_second": 79.9,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 110.4,
+    "p(95)": 145.3,
+    "p(99)": 159.1,
+    "max": 223.7
+   },
+   "own_ms": {
+    "p(50)": 60.4,
+    "p(95)": 95.3,
+    "p(99)": 109.1
+   },
+   "routing": {
+    "decisions": 3201,
+    "mean_ms": 1.7,
+    "under_1_ms": 0.21868,
+    "under_2_ms": 0.69135,
+    "under_3_ms": 0.9294,
+    "under_5_ms": 0.99563,
+    "under_10_ms": 0.99938,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 221,
+    "payments-worker": 25,
+    "postgres": 205,
+    "redis": 25,
+    "simulator": 47
+   },
+   "targets_met_ms": [
+    250
+   ]
+  },
+  {
+   "variant": "no tracing agent",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3201,
+   "per_second": 79.8,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 112.7,
+    "p(95)": 146.5,
+    "p(99)": 178.3,
+    "max": 274.8
+   },
+   "own_ms": {
+    "p(50)": 62.7,
+    "p(95)": 96.5,
+    "p(99)": 128.3
+   },
+   "routing": {
+    "decisions": 3201,
+    "mean_ms": 1.737,
+    "under_1_ms": 0.25242,
+    "under_2_ms": 0.65729,
+    "under_3_ms": 0.92127,
+    "under_5_ms": 0.98969,
+    "under_10_ms": 0.99969,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 235,
+    "payments-worker": 31,
+    "postgres": 210,
+    "redis": 27,
+    "simulator": 51
+   },
+   "targets_met_ms": [
+    250
+   ]
+  },
+  {
+   "variant": "no tracing agent",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3201,
+   "per_second": 79.8,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 115.2,
+    "p(95)": 158.8,
+    "p(99)": 199.6,
+    "max": 267.8
+   },
+   "own_ms": {
+    "p(50)": 65.2,
+    "p(95)": 108.8,
+    "p(99)": 149.6
+   },
+   "routing": {
+    "decisions": 3201,
+    "mean_ms": 1.759,
+    "under_1_ms": 0.2393,
+    "under_2_ms": 0.66448,
+    "under_3_ms": 0.91878,
+    "under_5_ms": 0.9925,
+    "under_10_ms": 0.99938,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 221,
+    "payments-worker": 24,
+    "postgres": 202,
+    "redis": 25,
+    "simulator": 50
+   },
+   "targets_met_ms": [
+    250
+   ]
+  },
+  {
+   "variant": "traces exported to Tempo",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3201,
+   "per_second": 79.8,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 118.8,
+    "p(95)": 158.4,
+    "p(99)": 205.5,
+    "max": 267.0
+   },
+   "own_ms": {
+    "p(50)": 68.8,
+    "p(95)": 108.4,
+    "p(99)": 155.5
+   },
+   "routing": {
+    "decisions": 3201,
+    "mean_ms": 2.181,
+    "under_1_ms": 0.06967,
+    "under_2_ms": 0.53764,
+    "under_3_ms": 0.82193,
+    "under_5_ms": 0.96782,
+    "under_10_ms": 0.9975,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 264,
+    "payments-worker": 32,
+    "postgres": 216,
+    "redis": 26,
+    "simulator": 48,
+    "tempo": 25
+   },
+   "targets_met_ms": [
+    250
+   ]
+  },
+  {
+   "variant": "traces exported to Tempo",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3200,
+   "per_second": 79.7,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 117.1,
+    "p(95)": 166.7,
+    "p(99)": 261.8,
+    "max": 331.3
+   },
+   "own_ms": {
+    "p(50)": 67.1,
+    "p(95)": 116.7,
+    "p(99)": 211.8
+   },
+   "routing": {
+    "decisions": 3200,
+    "mean_ms": 2.19,
+    "under_1_ms": 0.05781,
+    "under_2_ms": 0.5725,
+    "under_3_ms": 0.82812,
+    "under_5_ms": 0.96562,
+    "under_10_ms": 0.99469,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 264,
+    "payments-worker": 36,
+    "postgres": 224,
+    "redis": 28,
+    "simulator": 51,
+    "tempo": 32
+   },
+   "targets_met_ms": [
+    250
+   ]
+  },
+  {
+   "variant": "traces exported to Tempo",
+   "rate": 80,
+   "seconds": 40,
+   "requests": 3201,
+   "per_second": 79.7,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 118.1,
+    "p(95)": 167.3,
+    "p(99)": 241.4,
+    "max": 328.3
+   },
+   "own_ms": {
+    "p(50)": 68.1,
+    "p(95)": 117.3,
+    "p(99)": 191.4
+   },
+   "routing": {
+    "decisions": 3201,
+    "mean_ms": 2.221,
+    "under_1_ms": 0.06998,
+    "under_2_ms": 0.55951,
+    "under_3_ms": 0.82162,
+    "under_5_ms": 0.96251,
+    "under_10_ms": 0.99406,
+    "under_25_ms": 0.99969
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 263,
+    "payments-worker": 33,
+    "postgres": 201,
+    "redis": 27,
+    "simulator": 52,
+    "tempo": 34
+   },
+   "targets_met_ms": [
+    250
+   ]
+  }
+ ],
+ "invariant_violations": 0
+}

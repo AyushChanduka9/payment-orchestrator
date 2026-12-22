@@ -1,0 +1,52 @@
+{
+ "commit": "37121a3",
+ "date": "2026-12-22T08:53Z",
+ "hardware": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 12 threads; Docker: 12 CPUs, 7.6 GB",
+ "command": "python bench/load-test.py hold --rate 100",
+ "gateway_ms": 50,
+ "targets": "p99 of own time below (100, 250) ms, no errors, nothing refused",
+ "runs": [
+  {
+   "rate": 100,
+   "seconds": 300,
+   "requests": 30001,
+   "per_second": 100.0,
+   "failed": 0,
+   "refused": 0,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 120.6,
+    "p(95)": 188.0,
+    "p(99)": 259.5,
+    "max": 422.9
+   },
+   "own_ms": {
+    "p(50)": 70.6,
+    "p(95)": 138.0,
+    "p(99)": 209.5
+   },
+   "routing": {
+    "decisions": 30001,
+    "mean_ms": 2.182,
+    "under_1_ms": 0.08726,
+    "under_2_ms": 0.57258,
+    "under_3_ms": 0.83027,
+    "under_5_ms": 0.9589,
+    "under_10_ms": 0.99587,
+    "under_25_ms": 0.99987
+   },
+   "peak_waiting_for_db": 0,
+   "cpu_percent_avg": {
+    "payments-api": 297,
+    "payments-worker": 38,
+    "postgres": 247,
+    "redis": 31,
+    "simulator": 59
+   },
+   "targets_met_ms": [
+    250
+   ]
+  }
+ ],
+ "invariant_violations": 0
+}

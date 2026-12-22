@@ -1,0 +1,546 @@
+{
+ "commit": "b101f1d",
+ "date": "2026-12-22T10:39Z",
+ "hardware": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 12 threads; Docker: 12 CPUs, 7.6 GB",
+ "command": "python bench/compare-strategies.py",
+ "minutes": 5.6,
+ "runs": [
+  {
+   "strategy": "static",
+   "scenario": "steady",
+   "seed": 42,
+   "request_errors": 0,
+   "states": {
+    "captured": 5968,
+    "failed": 146
+   },
+   "reversals": {},
+   "invariant_violations": 0,
+   "overall": {
+    "payments": 6114,
+    "success_rate": 0.97612,
+    "first_attempt_success_rate": 0.95797,
+    "failovers_per_1000": 19.3,
+    "unknown_per_1000": 8.8,
+    "fee_per_success_minor": 3521.3,
+    "fee_percent_of_volume": 1.367,
+    "seconds_to_verdict_p95": 0.54,
+    "first_choice_share": {
+     "alpha": 1.0,
+     "beta": 0.0,
+     "gamma": 0.0
+    }
+   },
+   "per_10_seconds": [
+    {
+     "from": 0,
+     "alpha_share": 1.0,
+     "success_rate": 0.99074
+    },
+    {
+     "from": 10,
+     "alpha_share": 1.0,
+     "success_rate": 0.98529
+    },
+    {
+     "from": 20,
+     "alpha_share": 1.0,
+     "success_rate": 0.97
+    },
+    {
+     "from": 30,
+     "alpha_share": 1.0,
+     "success_rate": 0.98492
+    },
+    {
+     "from": 40,
+     "alpha_share": 1.0,
+     "success_rate": 0.97619
+    },
+    {
+     "from": 50,
+     "alpha_share": 1.0,
+     "success_rate": 0.97653
+    },
+    {
+     "from": 60,
+     "alpha_share": 1.0,
+     "success_rate": 0.96789
+    },
+    {
+     "from": 70,
+     "alpha_share": 1.0,
+     "success_rate": 0.97396
+    },
+    {
+     "from": 80,
+     "alpha_share": 1.0,
+     "success_rate": 0.96825
+    },
+    {
+     "from": 90,
+     "alpha_share": 1.0,
+     "success_rate": 0.96635
+    },
+    {
+     "from": 100,
+     "alpha_share": 1.0,
+     "success_rate": 0.96954
+    },
+    {
+     "from": 110,
+     "alpha_share": 1.0,
+     "success_rate": 0.97222
+    },
+    {
+     "from": 120,
+     "alpha_share": 1.0,
+     "success_rate": 0.9951
+    },
+    {
+     "from": 130,
+     "alpha_share": 1.0,
+     "success_rate": 0.98095
+    },
+    {
+     "from": 140,
+     "alpha_share": 1.0,
+     "success_rate": 0.99048
+    },
+    {
+     "from": 150,
+     "alpha_share": 1.0,
+     "success_rate": 0.98643
+    },
+    {
+     "from": 160,
+     "alpha_share": 1.0,
+     "success_rate": 0.96447
+    },
+    {
+     "from": 170,
+     "alpha_share": 1.0,
+     "success_rate": 0.98148
+    },
+    {
+     "from": 180,
+     "alpha_share": 1.0,
+     "success_rate": 0.9641
+    },
+    {
+     "from": 190,
+     "alpha_share": 1.0,
+     "success_rate": 0.97959
+    },
+    {
+     "from": 200,
+     "alpha_share": 1.0,
+     "success_rate": 0.98276
+    },
+    {
+     "from": 210,
+     "alpha_share": 1.0,
+     "success_rate": 0.97817
+    },
+    {
+     "from": 220,
+     "alpha_share": 1.0,
+     "success_rate": 0.98585
+    },
+    {
+     "from": 230,
+     "alpha_share": 1.0,
+     "success_rate": 0.96429
+    },
+    {
+     "from": 240,
+     "alpha_share": 1.0,
+     "success_rate": 0.99487
+    },
+    {
+     "from": 250,
+     "alpha_share": 1.0,
+     "success_rate": 0.96914
+    },
+    {
+     "from": 260,
+     "alpha_share": 1.0,
+     "success_rate": 0.93204
+    },
+    {
+     "from": 270,
+     "alpha_share": 1.0,
+     "success_rate": 0.98964
+    },
+    {
+     "from": 280,
+     "alpha_share": 1.0,
+     "success_rate": 0.975
+    },
+    {
+     "from": 290,
+     "alpha_share": 1.0,
+     "success_rate": 0.96789
+    }
+   ]
+  },
+  {
+   "strategy": "success-rate",
+   "scenario": "steady",
+   "seed": 42,
+   "request_errors": 0,
+   "states": {
+    "captured": 5971,
+    "failed": 143
+   },
+   "reversals": {},
+   "invariant_violations": 0,
+   "overall": {
+    "payments": 6114,
+    "success_rate": 0.97661,
+    "first_attempt_success_rate": 0.95731,
+    "failovers_per_1000": 20.4,
+    "unknown_per_1000": 8.3,
+    "fee_per_success_minor": 3516.1,
+    "fee_percent_of_volume": 1.366,
+    "seconds_to_verdict_p95": 0.55,
+    "first_choice_share": {
+     "alpha": 0.9104,
+     "beta": 0.0594,
+     "gamma": 0.0303
+    }
+   },
+   "per_10_seconds": [
+    {
+     "from": 0,
+     "alpha_share": 0.972,
+     "success_rate": 0.99065
+    },
+    {
+     "from": 10,
+     "alpha_share": 0.9706,
+     "success_rate": 0.98039
+    },
+    {
+     "from": 20,
+     "alpha_share": 0.9502,
+     "success_rate": 0.9602
+    },
+    {
+     "from": 30,
+     "alpha_share": 0.9495,
+     "success_rate": 0.98485
+    },
+    {
+     "from": 40,
+     "alpha_share": 0.9471,
+     "success_rate": 0.97059
+    },
+    {
+     "from": 50,
+     "alpha_share": 0.8967,
+     "success_rate": 0.97653
+    },
+    {
+     "from": 60,
+     "alpha_share": 0.8853,
+     "success_rate": 0.97248
+    },
+    {
+     "from": 70,
+     "alpha_share": 0.8594,
+     "success_rate": 0.97396
+    },
+    {
+     "from": 80,
+     "alpha_share": 0.8783,
+     "success_rate": 0.96825
+    },
+    {
+     "from": 90,
+     "alpha_share": 0.9135,
+     "success_rate": 0.96635
+    },
+    {
+     "from": 100,
+     "alpha_share": 0.8325,
+     "success_rate": 0.96954
+    },
+    {
+     "from": 110,
+     "alpha_share": 0.713,
+     "success_rate": 0.96759
+    },
+    {
+     "from": 120,
+     "alpha_share": 0.8775,
+     "success_rate": 0.9902
+    },
+    {
+     "from": 130,
+     "alpha_share": 0.8762,
+     "success_rate": 0.98571
+    },
+    {
+     "from": 140,
+     "alpha_share": 0.9429,
+     "success_rate": 0.99048
+    },
+    {
+     "from": 150,
+     "alpha_share": 0.9502,
+     "success_rate": 0.98643
+    },
+    {
+     "from": 160,
+     "alpha_share": 0.9492,
+     "success_rate": 0.96447
+    },
+    {
+     "from": 170,
+     "alpha_share": 0.9488,
+     "success_rate": 0.97674
+    },
+    {
+     "from": 180,
+     "alpha_share": 0.949,
+     "success_rate": 0.96939
+    },
+    {
+     "from": 190,
+     "alpha_share": 0.9286,
+     "success_rate": 0.97959
+    },
+    {
+     "from": 200,
+     "alpha_share": 0.9483,
+     "success_rate": 0.98707
+    },
+    {
+     "from": 210,
+     "alpha_share": 0.9476,
+     "success_rate": 0.97817
+    },
+    {
+     "from": 220,
+     "alpha_share": 0.9528,
+     "success_rate": 0.98585
+    },
+    {
+     "from": 230,
+     "alpha_share": 0.9485,
+     "success_rate": 0.97423
+    },
+    {
+     "from": 240,
+     "alpha_share": 0.8985,
+     "success_rate": 0.98985
+    },
+    {
+     "from": 250,
+     "alpha_share": 0.9012,
+     "success_rate": 0.97531
+    },
+    {
+     "from": 260,
+     "alpha_share": 0.8634,
+     "success_rate": 0.93659
+    },
+    {
+     "from": 270,
+     "alpha_share": 0.8454,
+     "success_rate": 0.98969
+    },
+    {
+     "from": 280,
+     "alpha_share": 0.945,
+     "success_rate": 0.975
+    },
+    {
+     "from": 290,
+     "alpha_share": 0.867,
+     "success_rate": 0.98165
+    }
+   ]
+  },
+  {
+   "strategy": "cost-aware",
+   "scenario": "steady",
+   "seed": 42,
+   "request_errors": 0,
+   "states": {
+    "captured": 5922,
+    "failed": 192
+   },
+   "reversals": {},
+   "invariant_violations": 0,
+   "overall": {
+    "payments": 6114,
+    "success_rate": 0.9686,
+    "first_attempt_success_rate": 0.94979,
+    "failovers_per_1000": 20.0,
+    "unknown_per_1000": 9.3,
+    "fee_per_success_minor": 3449.4,
+    "fee_percent_of_volume": 1.338,
+    "seconds_to_verdict_p95": 0.64,
+    "first_choice_share": {
+     "alpha": 0.3891,
+     "beta": 0.482,
+     "gamma": 0.1289
+    }
+   },
+   "per_10_seconds": [
+    {
+     "from": 0,
+     "alpha_share": 0.5561,
+     "success_rate": 0.98131
+    },
+    {
+     "from": 10,
+     "alpha_share": 0.652,
+     "success_rate": 0.95098
+    },
+    {
+     "from": 20,
+     "alpha_share": 0.5672,
+     "success_rate": 0.96517
+    },
+    {
+     "from": 30,
+     "alpha_share": 0.18,
+     "success_rate": 0.975
+    },
+    {
+     "from": 40,
+     "alpha_share": 0.2083,
+     "success_rate": 0.96429
+    },
+    {
+     "from": 50,
+     "alpha_share": 0.3662,
+     "success_rate": 0.94836
+    },
+    {
+     "from": 60,
+     "alpha_share": 0.0688,
+     "success_rate": 0.96789
+    },
+    {
+     "from": 70,
+     "alpha_share": 0.0469,
+     "success_rate": 0.94792
+    },
+    {
+     "from": 80,
+     "alpha_share": 0.1164,
+     "success_rate": 0.97884
+    },
+    {
+     "from": 90,
+     "alpha_share": 0.2596,
+     "success_rate": 0.95673
+    },
+    {
+     "from": 100,
+     "alpha_share": 0.269,
+     "success_rate": 0.96447
+    },
+    {
+     "from": 110,
+     "alpha_share": 0.4583,
+     "success_rate": 0.97685
+    },
+    {
+     "from": 120,
+     "alpha_share": 0.6618,
+     "success_rate": 0.98039
+    },
+    {
+     "from": 130,
+     "alpha_share": 0.6619,
+     "success_rate": 0.97143
+    },
+    {
+     "from": 140,
+     "alpha_share": 0.6792,
+     "success_rate": 0.98585
+    },
+    {
+     "from": 150,
+     "alpha_share": 0.6438,
+     "success_rate": 0.9726
+    },
+    {
+     "from": 160,
+     "alpha_share": 0.3198,
+     "success_rate": 0.95939
+    },
+    {
+     "from": 170,
+     "alpha_share": 0.162,
+     "success_rate": 0.97685
+    },
+    {
+     "from": 180,
+     "alpha_share": 0.2205,
+     "success_rate": 0.95385
+    },
+    {
+     "from": 190,
+     "alpha_share": 0.1633,
+     "success_rate": 0.96429
+    },
+    {
+     "from": 200,
+     "alpha_share": 0.2457,
+     "success_rate": 0.97845
+    },
+    {
+     "from": 210,
+     "alpha_share": 0.4279,
+     "success_rate": 0.9869
+    },
+    {
+     "from": 220,
+     "alpha_share": 0.3019,
+     "success_rate": 0.96698
+    },
+    {
+     "from": 230,
+     "alpha_share": 0.2629,
+     "success_rate": 0.97938
+    },
+    {
+     "from": 240,
+     "alpha_share": 0.3299,
+     "success_rate": 0.96447
+    },
+    {
+     "from": 250,
+     "alpha_share": 0.5123,
+     "success_rate": 0.96296
+    },
+    {
+     "from": 260,
+     "alpha_share": 0.3592,
+     "success_rate": 0.9466
+    },
+    {
+     "from": 270,
+     "alpha_share": 0.3316,
+     "success_rate": 0.97409
+    },
+    {
+     "from": 280,
+     "alpha_share": 0.78,
+     "success_rate": 0.985
+    },
+    {
+     "from": 290,
+     "alpha_share": 0.7615,
+     "success_rate": 0.96789
+    }
+   ]
+  }
+ ]
+}

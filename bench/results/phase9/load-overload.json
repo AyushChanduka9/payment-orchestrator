@@ -1,0 +1,91 @@
+{
+ "commit": "37121a3",
+ "date": "2026-12-22T09:02Z",
+ "hardware": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 12 threads; Docker: 12 CPUs, 7.6 GB",
+ "command": "python bench/load-test.py overload --rate 250",
+ "gateway_ms": 50,
+ "targets": "p99 of own time below (100, 250) ms, no errors, nothing refused",
+ "runs": [
+  {
+   "variant": "no early refusal",
+   "rate": 250,
+   "seconds": 45,
+   "requests": 8588,
+   "per_second": 151.6,
+   "failed": 10,
+   "refused": 0,
+   "not_sent": 2662,
+   "request_ms": {
+    "p(50)": 7749.6,
+    "p(95)": 19687.9,
+    "p(99)": 24759.4,
+    "max": 30008.5
+   },
+   "own_ms": {
+    "p(50)": 7699.6,
+    "p(95)": 19637.9,
+    "p(99)": 24709.4
+   },
+   "routing": {
+    "decisions": 8588,
+    "mean_ms": 4.776,
+    "under_1_ms": 0.06905,
+    "under_2_ms": 0.21239,
+    "under_3_ms": 0.40894,
+    "under_5_ms": 0.68596,
+    "under_10_ms": 0.91756,
+    "under_25_ms": 0.98975
+   },
+   "peak_waiting_for_db": 2774,
+   "cpu_percent_avg": {
+    "payments-api": 351,
+    "payments-worker": 59,
+    "postgres": 308,
+    "redis": 30,
+    "simulator": 76
+   },
+   "targets_met_ms": []
+  },
+  {
+   "variant": "early refusal",
+   "rate": 250,
+   "seconds": 45,
+   "requests": 11251,
+   "per_second": 247.8,
+   "failed": 0,
+   "refused": 3672,
+   "not_sent": 0,
+   "request_ms": {
+    "p(50)": 490.8,
+    "p(95)": 1034.0,
+    "p(99)": 1288.5,
+    "max": 2014.3
+   },
+   "own_ms": {
+    "p(50)": 440.8,
+    "p(95)": 984.0,
+    "p(99)": 1238.5
+   },
+   "routing": {
+    "decisions": 7579,
+    "mean_ms": 4.491,
+    "under_1_ms": 0.00185,
+    "under_2_ms": 0.12785,
+    "under_3_ms": 0.36113,
+    "under_5_ms": 0.69468,
+    "under_10_ms": 0.94669,
+    "under_25_ms": 1.0
+   },
+   "peak_waiting_for_db": 119,
+   "cpu_percent_avg": {
+    "payments-api": 362,
+    "payments-worker": 49,
+    "postgres": 327,
+    "redis": 38,
+    "simulator": 75
+   },
+   "targets_met_ms": []
+  }
+ ],
+ "invariant_violations": 0
+}
