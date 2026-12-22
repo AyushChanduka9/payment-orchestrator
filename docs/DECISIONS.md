@@ -186,3 +186,55 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 
 ### D-039: The runtime image has no `jdk.random` module
 - `RandomGenerator.getDefault()` threw at startup inside the `eclipse-temurin:21-jre` image. Every integration test passed because tests run on a full JDK; only the compose run caught it. The wiring now uses `java.util.Random` (thread-safe, always present). Tests still use `RandomGenerator.of(...)`, which is fine on a full JDK. Lesson: the compose end-to-end run is part of the exit check, not optional.
+
+## Phase 5: Routing engine
+
+### D-040: A 60-second window, not the spec's example of 5 minutes
+- **Problem:** the window decides how quickly routing reacts and how quickly it forgives. With 5 minutes, a gateway that recovers is still judged on its outage for minutes afterwards.
+- **Choice:** the last 60 s or 500 results, whichever is smaller, in 5 s slices. A slice is one Redis hash holding every gateway's counters, so a read costs the same at any traffic level.
+- **Tradeoff:** less data means noisier rates (see D-041), and the window edge is only accurate to one slice.
+
+### D-041: Near-ties go to static priority, and new buckets start optimistic
+- Gateways within 3 points of the best count as tied. Without this, a 1-point difference that is mostly noise keeps moving traffic. The price: a gateway that is truly up to 3 points worse can keep its traffic.
+- Every bucket starts as if it had 20 results at 98%. When a gateway's bad results expire, it looks healthy until proven otherwise, so it is tried again. A few new faults are enough to push it back out.
+- A throwaway model compared these settings before any code was written; its numbers are not benchmark results.
+
+### D-042: Routing learns only from the gateway's own faults
+- Hard declines are not recorded at all. Timeouts, 5xx and rate limits count as faults when the call returns, and are not corrected if the payment turns out to have been charged: the gateway still failed to answer.
+- This also decides whether cost-aware routing works. In the cost-tradeoff scenario, with declines left out, the cheap gateway has the better expected value up to roughly 875 rupees. With declines counted, only below about 65 rupees, which is less than any payment in the scenario.
+- The cost of a failed attempt (5 rupees) is an assumption.
+
+### D-043: Order of precedence: probe, exploration, best score
+- An admitted half-open probe gets the payment whatever its score. Otherwise a recovering gateway with a bad record would never be chosen, and its breaker would never close.
+- Exploration is Thompson sampling: draw from each gateway's Beta distribution, and if the winner is not the usual pick, use it. It is capped by a token budget at 5% of first attempts per process. A shared cap would cost another Redis call for a limit that only needs to be approximate.
+- Failover attempts do neither, unless a probing gateway is all that is left.
+- The breaker does not open in the degradation scenario: gateway faults are about 33% of calls and it opens at 50%. The score is what moves the traffic.
+
+### D-044: Routing's own Redis connection, and scripts instead of pipelines
+- Routing uses a separate connection with a 50 ms timeout that fails at once while disconnected. After a failure it leaves Redis alone for 2 s and uses static priority. The other Redis users keep their 2 s timeout (D-009).
+- **Measured mistake:** the first version used Spring's `executePipelined`. Redis reported about 6,500 new connections for about 3,200 payments: Spring opens one per pipeline. Reads and writes are now Lua scripts on the shared connection, and a test counts connections.
+- The read path is exercised 300 times at startup, because on a cold JVM the first reads exceeded 50 ms and sent early payments to static priority.
+
+### D-045: Only one driver starts an attempt, and losing that race is normal
+- **Bug from Phase 4, found by the live run:** 4 of 12,152 requests returned a 500. When a gateway answers with an error, its `charge.failed` webhook can arrive while the request is still running. Both threads found the payment in `routing` and started the next attempt. The database allowed only one, so nobody was charged twice, but the loser threw an exception and left its idempotency key `in_progress`.
+- **Fix:** the loser returns, and the request answers `202` with the payment as it stands. `drive()` now also leaves an in-flight attempt alone. Only `recover()`, used by the sweeper and by an idempotency takeover after the lease expired, may park one as unknown; before, a losing thread could do that to a live attempt.
+- **Tested by** `PaymentDriverRaceIT` (3 concurrent drivers, 10 repetitions; every one failed before the fix).
+
+### D-046: Gateway configuration and decision records
+- `gateway_configs` has one row per gateway and method, because fees and priority differ by method. It is cached for 5 s and reloaded in the background, so a payment never waits for Postgres to route (except the first one after startup).
+- A decision row is written in the same transaction as its attempt, with every candidate's numbers including the random draw. A payment that found no eligible gateway has no attempt, so it has no decision row; that case is only logged.
+- Banks are a fixed list in code and unknown ones share a bucket, because the instrument comes from the merchant and must not be able to create unlimited Redis keys.
+
+### D-047: Breaker states and stats are read at the same time; what was measured
+- **Problem:** the 5 ms p99 routing budget. One decision needs two Redis reads, and doing them in turn put p99 between 5 and 10 ms.
+- **Choice:** the stats read runs on a virtual thread while the caller reads breaker states.
+- **Measured** on one laptop with the whole stack in Docker Desktop, about 20 payments/s, one minute after warm-up, share of decisions within 5 ms:
+
+| Version | Within 5 ms | p99 bucket |
+| --- | --- | --- |
+| Pipelines (a new connection each time) | 860 of 1268 (67.8%) | 10 to 25 ms |
+| Scripts on one connection | 1229 of 1252 (98.2%) | 5 to 10 ms |
+| Scripts, both reads at once | 1266 of 1275 (99.3%) | 3 to 5 ms |
+
+- **Limits of this measurement:** low load and a warm JVM. During roughly the first 90 s after a start under load, some reads exceed 50 ms and those payments use static priority (139 decisions in the recorded run), so p99 over a whole run is higher. Phase 9 measures under real load.
+- **Live degradation run** (`bench/results/phase5-degradation-success-rate.json`, seed 42, commit a7f976a, `make sim-drive SCENARIO=degradation SEED=42`): 12,152 payments, no errors, no payment charged twice. Alpha's share of first attempts was 82 to 96% before the drop at 200 s, 0.3 to 3.2% from 210 s to 400 s, and 89 to 95% from 450 s. This shows that traffic moves; it is not a comparison with static routing, which is Phase 9.

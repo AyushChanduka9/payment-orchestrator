@@ -4,7 +4,7 @@ A merchant sends one payment request; the engine routes it to the gateway most l
 
 Full specification: [docs/SPEC.md](docs/SPEC.md). Design decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Plain-language explainers: [docs/learn/](docs/learn/).
 
-**Status:** Phase 4 (failure semantics, three gateways) of 10 complete. Adaptive routing starts in Phase 5.
+**Status:** Phase 5 (adaptive routing) of 10 complete. The ledger and reconciliation start in Phase 6.
 
 ## Prerequisites
 

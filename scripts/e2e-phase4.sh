@@ -2,6 +2,8 @@
 # Phase 4 end-to-end check against the running compose stack (docker compose up -d --build).
 # Drives the REAL simulator's failure modes and reads ground truth back from the simulator and
 # Postgres. Prints observations; exits non-zero if an expectation fails. Needs curl and python.
+# Expects alpha first, so start the stack with ROUTING_STRATEGY=static (adaptive routing would
+# rightly avoid alpha after the first failures).
 set -u
 API=${API:-http://localhost:8080}
 SIM=${SIM:-http://localhost:4000}
