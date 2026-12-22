@@ -5,7 +5,7 @@ import java.util.Set;
 
 /**
  * Phase 3 router: one gateway. It already applies the spec's eligibility rules (supports the method
- * and currency, not already tried); scoring and several gateways arrive in Phase 5.
+ * and currency, not already tried); {@link AdaptiveRouter} does the scoring.
  */
 public final class SingleGatewayRouter implements Router {
   private final String gateway;

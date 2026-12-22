@@ -222,4 +222,43 @@ class AdaptiveRouterTest {
     assertThat(new GatewayOption("x", 1, true, 50, 0).feeMinor(100)).isEqualTo(1); // 0.5 -> 1
     assertThat(new GatewayOption("x", 1, true, 200, 200).feeMinor(10_000)).isEqualTo(400);
   }
+
+  @Test
+  void breakerAndStatsAreReadAtTheSameTime() {
+    // Each read waits for the other to have started: done one after the other, this would time out.
+    var bothStarted = new java.util.concurrent.CyclicBarrier(2);
+    RoutingStats meeting =
+        new RoutingStats() {
+          @Override
+          public void record(String g, PaymentMethod m, String b, boolean s) {}
+
+          @Override
+          public Map<String, GatewayCounts> read(List<String> g, PaymentMethod m, String b) {
+            meet(bothStarted);
+            return Map.of();
+          }
+        };
+    GatewayAvailability slow =
+        (g, m) -> {
+          if (g.equals("alpha")) meet(bothStarted);
+          return true;
+        };
+    Router r =
+        new AdaptiveRouter(
+            RoutingConfig.defaults(RoutingStrategy.SUCCESS_RATE),
+            (m, c) -> options,
+            slow,
+            meeting,
+            new Random(1),
+            Thread::startVirtualThread);
+    assertThat(r.choose(card(10_000))).isPresent();
+  }
+
+  private static void meet(java.util.concurrent.CyclicBarrier b) {
+    try {
+      b.await(5, java.util.concurrent.TimeUnit.SECONDS);
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
 }

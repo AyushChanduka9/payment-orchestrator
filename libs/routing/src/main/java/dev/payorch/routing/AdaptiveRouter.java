@@ -9,6 +9,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.function.ToDoubleFunction;
 import java.util.random.RandomGenerator;
 
@@ -34,6 +37,7 @@ public final class AdaptiveRouter implements Router {
   private final RoutingStats stats;
   private final RandomGenerator random;
   private final ExplorationBudget budget;
+  private final Executor reads;
 
   public AdaptiveRouter(
       RoutingConfig config,
@@ -41,6 +45,20 @@ public final class AdaptiveRouter implements Router {
       GatewayAvailability availability,
       RoutingStats stats,
       RandomGenerator random) {
+    this(config, catalog, availability, stats, random, Runnable::run);
+  }
+
+  /**
+   * @param reads runs the stats read while the caller reads breaker states
+   */
+  public AdaptiveRouter(
+      RoutingConfig config,
+      GatewayCatalog catalog,
+      GatewayAvailability availability,
+      RoutingStats stats,
+      RandomGenerator random,
+      Executor reads) {
+    this.reads = reads;
     this.config = config;
     this.catalog = catalog;
     this.availability = availability;
@@ -60,6 +78,13 @@ public final class AdaptiveRouter implements Router {
             .filter(o -> o.enabled() && !r.triedGateways().contains(o.gateway()))
             .map(GatewayOption::gateway)
             .toList();
+    // Two independent reads of a shared store: waiting for both at once halves the time.
+    CompletableFuture<Map<String, GatewayCounts>> pendingCounts =
+        open.isEmpty()
+            ? CompletableFuture.completedFuture(Map.of())
+            : CompletableFuture.supplyAsync(
+                () -> stats.read(open, r.method(), BankBuckets.of(r.method(), r.instrument())),
+                reads);
     Map<String, Admission> admissions =
         open.isEmpty() ? Map.of() : availability.admissions(open, r.method());
     boolean failover = !r.triedGateways().isEmpty();
@@ -68,10 +93,9 @@ public final class AdaptiveRouter implements Router {
     boolean statsAvailable = true;
     Map<String, GatewayCounts> counts = Map.of();
     try {
-      if (!open.isEmpty()) {
-        counts = stats.read(open, r.method(), BankBuckets.of(r.method(), r.instrument()));
-      }
-    } catch (RoutingStats.Unavailable e) {
+      counts = pendingCounts.join();
+    } catch (CompletionException e) {
+      if (!(e.getCause() instanceof RoutingStats.Unavailable)) throw e;
       statsAvailable = false;
     }
 

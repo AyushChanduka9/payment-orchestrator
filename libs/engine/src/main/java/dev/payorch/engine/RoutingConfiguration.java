@@ -79,7 +79,8 @@ public class RoutingConfiguration {
             new JdbcGatewayCatalog(jdbc, configMaxAge.toMillis(), System::currentTimeMillis),
             health,
             stats,
-            new Random()),
+            new Random(),
+            Thread::startVirtualThread),
         registry);
   }
 }

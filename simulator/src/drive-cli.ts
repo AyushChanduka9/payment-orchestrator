@@ -6,7 +6,8 @@ import { loadScenario } from './scenario/loader.js';
 import { generateTraffic, type TrafficItem } from './scenario/traffic.js';
 
 // Runs a scenario LIVE: starts it on the running simulator and sends its seeded traffic to the
-// engine in real time. Usage: tsx src/drive-cli.ts <scenario> [--seed N] [--window SEC] [--out FILE]
+// engine in real time. Usage: tsx src/drive-cli.ts <scenario> [--seed N] [--window SEC]
+//   [--duration SEC] [--out FILE]   (--duration stops the traffic early, for short latency checks)
 const args = process.argv.slice(2);
 const name = args.find((a) => !a.startsWith('--'));
 const flag = (f: string): string | undefined => {
@@ -25,6 +26,7 @@ const dir = path.resolve(process.env['SCENARIO_DIR'] ?? '../bench/scenarios');
 const scenario = await loadScenario(dir, name);
 const seed = Number(flag('--seed') ?? scenario.seed);
 const windowSec = Number(flag('--window') ?? 30);
+const durationMs = Number(flag('--duration') ?? scenario.durationSec) * 1000;
 const run = randomUUID();
 
 interface View {
@@ -77,6 +79,7 @@ if (!started.ok) throw new Error(`cannot start scenario: HTTP ${String(started.s
 const t0 = Date.now();
 const inFlight: Promise<void>[] = [];
 for (const t of generateTraffic(scenario, seed)) {
+  if (t.atMs >= durationMs) break;
   await sleep(t0 + t.atMs - Date.now());
   inFlight.push(send(t));
 }

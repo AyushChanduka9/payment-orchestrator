@@ -13,7 +13,7 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       # Explicit timeout so Redis can never stall a payment forever. 500ms was too tight for the
-      # very first (cold) connection, so it is 2s for now; Phase 5 tunes it with measurements.
+      # very first (cold) connection, so it stays at 2s. Routing has its own 50 ms connection (D-044).
       timeout: 2s
 
 server:
