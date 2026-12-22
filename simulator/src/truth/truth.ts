@@ -26,6 +26,27 @@ export function groundTruthHash(sim: Simulator): string {
   return sha256Hex(groundTruthNdjson(sim) + canonicalJson(rejected));
 }
 
+/** What really happened to one payment, and what the engine was told about it. For the checkout. */
+export function chargesOf(sim: Simulator, reference: string): Record<string, unknown>[] {
+  return sim
+    .records()
+    .filter((r) => r.reference === reference)
+    .sort((a, b) => a.createdAtMs - b.createdAtMs)
+    .map((r) => {
+      const returned =
+        r.voidedAtMs !== undefined
+          ? r.amountMinor
+          : r.refunds.reduce((sum, refund) => sum + refund.amountMinor, 0);
+      return {
+        gateway: r.gateway,
+        told: r.responseKind,
+        truth: r.trueState,
+        amount_minor: r.amountMinor,
+        kept_minor: r.trueState === 'succeeded' ? r.amountMinor - returned : 0,
+      };
+    });
+}
+
 interface Tally {
   attempts: number;
   succeeded: number;

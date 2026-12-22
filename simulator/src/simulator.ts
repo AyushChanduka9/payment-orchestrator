@@ -1,5 +1,6 @@
 import type { Clock } from './core/clock.js';
 import { Gateway } from './gateway/gateway.js';
+import { TEST_SETTLE_MS } from './gateway/testcards.js';
 import { WebhookDispatcher, type WebhookSink } from './gateway/webhooks.js';
 import {
   GATEWAYS,
@@ -27,6 +28,8 @@ export class Simulator {
   webhooks!: WebhookDispatcher;
   readonly clock: Clock;
   private configs!: Record<GatewayName, GatewayConfig>;
+  private firstGateway = new Map<string, GatewayName>();
+  private testsSettleAtMs = 0;
 
   constructor(private readonly opts: SimulatorOptions) {
     this.seed = opts.seed;
@@ -39,6 +42,8 @@ export class Simulator {
     this.clock.cancelAll();
     this.seed = seed;
     this.configVersion = 0;
+    this.firstGateway = new Map();
+    this.testsSettleAtMs = 0;
     this.configs = {
       alpha: defaultGatewayConfig('alpha'),
       beta: defaultGatewayConfig('beta'),
@@ -55,6 +60,18 @@ export class Simulator {
       beta: new Gateway('beta', this),
       gamma: new Gateway('gamma', this),
     };
+  }
+
+  seenByTest(reference: string, gateway: GatewayName): boolean {
+    this.testsSettleAtMs = this.clock.nowMs() + TEST_SETTLE_MS;
+    const first = this.firstGateway.get(reference) ?? gateway;
+    this.firstGateway.set(reference, first);
+    return first === gateway;
+  }
+
+  /** The engine may still ask about a test payment, so its charge must not be forgotten yet. */
+  testsUnderWay(): boolean {
+    return this.clock.nowMs() < this.testsSettleAtMs;
   }
 
   config(gateway: GatewayName): GatewayConfig {

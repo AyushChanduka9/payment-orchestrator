@@ -48,6 +48,21 @@ Errors use the engine's format: `{"error": {"code", "message", "details"}}`.
 
 Banks are invented: UPI handle suffix or netbanking code in `ARKB, BRLN, CRST, DLTA, EMRD`; card networks `nimbus` (BIN starting 4, other) and `vertex` (5, 6).
 
+## Test cards
+
+An instrument with one of these names decides the outcome instead of chance (for UPI add a bank: `test_lost@arkb`). The fault hits the **first gateway that sees the `reference`**; every later one charges normally.
+
+| Instrument      | First gateway                                              |
+| --------------- | ---------------------------------------------------------- |
+| `test_ok`       | succeeds                                                   |
+| `test_declined` | `402 insufficient_funds`; so does every other gateway      |
+| `test_down`     | `503`, not charged                                         |
+| `test_lost`     | no response, not charged                                   |
+| `test_ghost`    | charged, but the response and the webhook are lost         |
+| `test_double`   | `429`, then charged anyway 6 seconds later, with a webhook |
+
+For 30 seconds after a test charge, starting a scenario or resetting answers 409, so that the engine can still ask about it.
+
 ## Control API
 
 | Endpoint                                                                      | Purpose                                                                                                                                            |
@@ -56,6 +71,7 @@ Banks are invented: UPI handle suffix or netbanking code in `ARKB, BRLN, CRST, D
 | `POST /sim/scenarios/{name}/stop`, `POST /sim/reset?seed=`, `GET /sim/status` | Control                                                                                                                                            |
 | `POST /sim/drive/{name}/start`, `POST /sim/drive/stop`, `GET /sim/drive`      | Scenario plus its payments, sent to `DRIVE_API_URL`. One run at a time; the others above answer 409 until every payment has settled                |
 | `GET/PUT /sim/gateways/{gw}/config`                                           | Read or patch (deep merge, validated) a gateway's config live                                                                                      |
+| `GET /sim/charges?reference=`                                                 | What really happened to one payment, what the client was told, and what the gateway still keeps                                                    |
 | `GET /sim/ground-truth`                                                       | NDJSON, one record per charge: true state, decision, what the client got, latency, fee, refunds, void, and every webhook's planned and actual fate |
 | `GET /sim/ground-truth/summary?windowSec=`                                    | Counts, observed success rates, per-window success per gateway, and the run `hash`                                                                 |
 

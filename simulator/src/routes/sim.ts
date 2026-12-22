@@ -8,7 +8,7 @@ import { LiveRun } from '../scenario/live.js';
 import { startScenario } from '../scenario/runner.js';
 import { generateTraffic } from '../scenario/traffic.js';
 import type { Cancel } from '../core/clock.js';
-import { groundTruthNdjson, summary, windows } from '../truth/truth.js';
+import { chargesOf, groundTruthNdjson, summary, windows } from '../truth/truth.js';
 import type { Simulator } from '../simulator.js';
 
 interface Running {
@@ -29,8 +29,11 @@ export function simRoutes(
   let live: { run: LiveRun; scenario: string; timeline: unknown[]; end: Cancel } | null = null;
 
   /** Starting or resetting forgets every charge, so it must wait until the engine is done. */
-  const busy = (): boolean => live !== null && live.run.phase !== 'done';
-  const BUSY = errorBody('run_in_progress', 'A run is in progress; its payments must settle first');
+  const busy = (): boolean => (live !== null && live.run.phase !== 'done') || sim.testsUnderWay();
+  const BUSY = errorBody(
+    'run_in_progress',
+    'Payments of a run or a checkout are still settling; try again in half a minute',
+  );
 
   const statusBody = (): Record<string, unknown> => {
     const now = sim.clock.nowMs();
@@ -197,6 +200,14 @@ export function simRoutes(
   });
 
   app.get('/sim/config-schema', () => ({ keys: Object.keys(gatewayConfigSchema.shape) }));
+
+  app.get('/sim/charges', (req, reply) => {
+    const reference = (req.query as Record<string, unknown>)['reference'];
+    if (typeof reference !== 'string' || reference === '') {
+      return reply.code(400).send(errorBody('invalid_request', 'reference is required'));
+    }
+    return { charges: chargesOf(sim, reference) };
+  });
 
   app.get('/sim/ground-truth', (_req, reply) =>
     reply.type('application/x-ndjson').send(groundTruthNdjson(sim)),

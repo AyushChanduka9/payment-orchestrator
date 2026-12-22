@@ -2,7 +2,14 @@ import type { GatewayName, MethodName } from './config.js';
 
 export type TrueState = 'succeeded' | 'declined' | 'failed' | 'pending' | 'not_found';
 export type Decision =
-  'succeeded' | 'declined' | 'error' | 'lost' | 'ghost' | 'late' | 'bank_outage';
+  | 'succeeded'
+  | 'declined'
+  | 'error'
+  | 'lost'
+  | 'ghost'
+  | 'late'
+  | 'bank_outage'
+  | 'refused_then_charged';
 export type ResponseKind = 'succeeded' | 'declined' | 'error' | 'timeout';
 
 export interface WebhookTruth {

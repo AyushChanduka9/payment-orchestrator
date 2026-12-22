@@ -255,3 +255,52 @@ describe('control API', () => {
     expect(ok.json()).toMatchObject({ methods: { upi: { outageBanks: ['ARKB'] } } });
   });
 });
+
+describe('test payments over HTTP', () => {
+  const pay = (app: FastifyInstance, gateway: string, instrument: string) =>
+    app.inject({
+      method: 'POST',
+      url: `/gateways/${gateway}/charges`,
+      headers: { 'idempotency-key': `key-${gateway}` },
+      payload: { ...charge, instrument, reference: 'shop-1' },
+    });
+
+  it('shows what really happened to one payment, first gateway first', async () => {
+    const { app } = setup();
+    toClose = app;
+    expect((await pay(app, 'beta', 'test_down')).statusCode).toBe(503);
+    expect((await pay(app, 'alpha', 'test_down')).statusCode).toBe(201);
+    const res = await app.inject({ method: 'GET', url: '/sim/charges?reference=shop-1' });
+    expect(res.json()).toMatchObject({
+      charges: [
+        { gateway: 'beta', told: 'error', truth: 'failed', kept_minor: 0 },
+        { gateway: 'alpha', told: 'succeeded', truth: 'succeeded', kept_minor: 10000 },
+      ],
+    });
+    const other = await app.inject({ method: 'GET', url: '/sim/charges?reference=other' });
+    expect(other.json()).toEqual({ charges: [] });
+    expect((await app.inject({ method: 'GET', url: '/sim/charges' })).statusCode).toBe(400);
+  });
+
+  it('counts a voided charge as given back', async () => {
+    const { app, sim } = setup();
+    toClose = app;
+    await pay(app, 'alpha', 'test_ok');
+    sim.gateways.alpha.void('v1', { charge_id: 'key-alpha' });
+    const res = await app.inject({ method: 'GET', url: '/sim/charges?reference=shop-1' });
+    expect(res.json()).toMatchObject({ charges: [{ truth: 'succeeded', kept_minor: 0 }] });
+  });
+
+  it('refuses to forget the charges while a test payment may still be settling', async () => {
+    const { app } = setup();
+    toClose = app;
+    const reset = async (): Promise<number> =>
+      (await app.inject({ method: 'POST', url: '/sim/reset' })).statusCode;
+    await pay(app, 'alpha', '411111');
+    expect(await reset()).toBe(200);
+    await pay(app, 'alpha', 'test_ok');
+    expect(await reset()).toBe(409);
+    const start = await app.inject({ method: 'POST', url: '/sim/scenarios/steady/start' });
+    expect(start.statusCode).toBe(409);
+  });
+});

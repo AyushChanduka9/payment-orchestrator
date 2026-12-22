@@ -13,6 +13,7 @@ import {
 import type { GatewayConfig, GatewayName, MethodName } from '../model/config.js';
 import type { ChargeRecord } from '../model/truth.js';
 import { decide } from './decide.js';
+import { testCase, testDecision } from './testcards.js';
 import { injectFaults, NO_FAULTS, settlementRows, type SettlementFaults } from './settlement.js';
 import type { WebhookDispatcher } from './webhooks.js';
 
@@ -22,6 +23,8 @@ export interface GatewayContext {
   readonly configVersion: number;
   readonly webhooks: WebhookDispatcher;
   config(gateway: GatewayName): GatewayConfig;
+  /** Notes a payment made with a test card. True for the first gateway that sees it. */
+  seenByTest(reference: string, gateway: GatewayName): boolean;
 }
 
 /** What a client sees. `timeout` means: no response at all (hang then drop, or reset). */
@@ -118,7 +121,8 @@ export class Gateway {
     const reference = req.reference ?? key;
     const attempts = (existing?.attempts ?? 0) + 1;
     const bank = bankOf(req.method, req.instrument);
-    const d = decide({
+    const test = testCase(req.instrument);
+    const chance = decide({
       seed: this.ctx.seed,
       gateway: this.name,
       reference,
@@ -127,6 +131,10 @@ export class Gateway {
       bank,
       cfg: mcfg,
     });
+    const d =
+      test === null
+        ? chance
+        : testDecision(test, this.ctx.seenByTest(reference, this.name), chance.latencyMs);
     const now = this.ctx.clock.nowMs();
 
     const rec: ChargeRecord = existing ?? {
@@ -172,7 +180,8 @@ export class Gateway {
         rec.responseKind = 'timeout';
         return timeout(cfg.timeoutMode === 'hang' ? cfg.timeoutHangMs : 0);
       case 'ghost':
-        this.succeed(rec, fee, now);
+        // The test card loses the webhook as well, so that only asking can find the charge.
+        this.succeed(rec, fee, now, test === null);
         rec.responseKind = 'timeout';
         return timeout(cfg.timeoutMode === 'hang' ? cfg.timeoutHangMs : 0);
       case 'late': {
@@ -193,6 +202,15 @@ export class Gateway {
         rec.declineCode = d.declineCode ?? 'risk_block';
         rec.responseKind = 'declined';
         this.ctx.webhooks.emit(this.name, rec, 'charge.declined', this.chargeData(rec));
+        return this.respond(rec, d.latencyMs, cfg);
+      case 'refused_then_charged':
+        rec.trueState = 'failed';
+        rec.errorCode = 'rate_limited';
+        rec.errorHttp = 429; // a clear refusal: the engine may fail over at once
+        rec.responseKind = 'error';
+        this.ctx.clock.schedule(d.lateDelayMs ?? 0, () => {
+          this.succeed(rec, fee, this.ctx.clock.nowMs());
+        });
         return this.respond(rec, d.latencyMs, cfg);
       case 'error':
       case 'bank_outage':
@@ -305,11 +323,13 @@ export class Gateway {
 
   // ---- internals -------------------------------------------------------------------------
 
-  private succeed(rec: ChargeRecord, fee: number, now: number): void {
+  private succeed(rec: ChargeRecord, fee: number, now: number, notify = true): void {
     rec.trueState = 'succeeded';
     rec.feeMinor = fee;
     rec.completedAtMs = now;
-    this.ctx.webhooks.emit(this.name, rec, 'charge.succeeded', this.chargeData(rec));
+    if (notify) {
+      this.ctx.webhooks.emit(this.name, rec, 'charge.succeeded', this.chargeData(rec));
+    }
   }
 
   private chargeData(rec: ChargeRecord): Record<string, unknown> {
