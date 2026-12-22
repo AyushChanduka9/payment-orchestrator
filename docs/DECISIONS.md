@@ -81,7 +81,7 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 - No library; about 30 lines, easy to explain, unit-tested for ordering and format. Built in Phase 3.
 
 ### D-016: Trace backend
-- Leaning towards Grafana Tempo, since Grafana is already in the stack. **Decide in Phase 7.**
+- Leaning towards Grafana Tempo, since Grafana is already in the stack. **Settled in Phase 7:** Tempo, see D-056.
 
 ---
 
@@ -293,3 +293,16 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 - **Cost per success is two counters**, not one number. An average per server cannot be combined into an average over all servers; sums can.
 - The double-charge counters exist at zero from startup. Otherwise the first double charge creates the series at 1, and Prometheus sees no increase.
 - Counters live in memory: a crash between commit and count loses one. Metrics are for watching; Postgres stays the truth.
+
+### D-056: One trace per payment, continued by whoever does the next step
+- A payment can outlive its request: the worker may settle it a minute later. The W3C trace context is saved with the payment, each attempt and each outbox event, and later work resumes it as a child. The alternative, a separate trace with a link, is purer but makes a reader jump between traces to follow one payment.
+- **Polling is not recorded.** The jobs query the database several times a second. Traced, they would bury the payments. The work they find is recorded, because resuming a payment's trace leaves the muted context.
+- The code uses only the OpenTelemetry API; the Java agent supplies the rest, and without it every call does nothing. Tests check which trace an attempt belongs to, not the spans themselves; those were checked live.
+- **Tempo** (D-015) runs as one container with local storage, 24 h retention, version 2.10 rather than the new 3.x line. With Tempo stopped, 1,117 payments ran with 0 errors: export happens in the background and drops what it cannot send.
+- **Cost:** measured with `scripts/tracing-overhead.sh`, the engine's own time per request was 44.6 ms with export, 36.4 ms without, and 33.6 ms with export on but Tempo stopped. The last figure shows that run-to-run noise is about as large as the effect, so all this says is "roughly 10 ms or less on a laptop". To be measured properly in Phase 9.
+
+### D-057: Operator switches live in Postgres
+- The strategy and gateway settings are read through the same 5-second in-memory copy (D-043's catalog), so a switch needs no restart, reaches every instance and survives a crash. A decision reads the strategy once, so it can never mix two.
+- Switching off the last enabled gateway of a method is refused. The check locks all rows first: two operators switching off different gateways at the same moment must see each other.
+- Admin routes have their own filter, registered by URL pattern, so the server's own path handling decides what is an admin route. Gateway webhooks share the `/v1/gateways` prefix and are exempt: they are checked by signature.
+- The dev admin key is a published default, like the dev merchant key. Phase 10 must set a real one.

@@ -1,8 +1,10 @@
 package dev.payorch.routing;
 
 import dev.payorch.core.PaymentMethod;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The bank or card network behind an instrument: the finest level at which success rates are kept.
@@ -15,6 +17,13 @@ public final class BankBuckets {
   private static final Set<String> BANKS = Set.of("ARKB", "BRLN", "CRST", "DLTA", "EMRD");
 
   private BankBuckets() {}
+
+  /** Every bucket a method can have. */
+  public static List<String> all(PaymentMethod method) {
+    return method == PaymentMethod.CARD
+        ? List.of("nimbus", "vertex")
+        : Stream.concat(BANKS.stream().sorted(), Stream.of(OTHER)).toList();
+  }
 
   public static String of(PaymentMethod method, String instrument) {
     if (instrument == null || instrument.isEmpty()) return OTHER;

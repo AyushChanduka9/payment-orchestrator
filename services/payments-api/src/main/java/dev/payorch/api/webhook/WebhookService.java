@@ -65,9 +65,10 @@ public class WebhookService {
     this.budgetMs = budgetMs;
   }
 
-  private record Processed(String result, UUID paymentId, PaymentState state, String traceparent) {
+  private record Processed(
+      String result, UUID paymentId, UUID attemptId, PaymentState state, String traceparent) {
     Processed(String result, UUID paymentId, PaymentState state) {
-      this(result, paymentId, state, null);
+      this(result, paymentId, null, state, null);
     }
   }
 
@@ -100,8 +101,9 @@ public class WebhookService {
           if (inserted == 0) return new Processed("duplicate_event", null, null);
           Processed p = process(gateway, type, event.path("data"));
           jdbc.update(
-              "UPDATE inbound_webhook_events SET processed_at = now(), result = ? WHERE gateway = ? AND event_id = ?",
+              "UPDATE inbound_webhook_events SET processed_at = now(), result = ?, attempt_id = ? WHERE gateway = ? AND event_id = ?",
               p.result(),
+              p.attemptId(),
               gateway,
               eventId);
           return p;
@@ -154,7 +156,7 @@ public class WebhookService {
           attemptId,
           data.path("amount_minor"),
           data.path("currency"));
-      return new Processed("amount_mismatch", paymentId, null);
+      return new Processed("amount_mismatch", paymentId, attemptId, null, null);
     }
 
     OutcomeReport report =
@@ -179,7 +181,7 @@ public class WebhookService {
           case LATE_SUCCESS -> "late_success";
           case UNKNOWN_ATTEMPT -> "unknown_attempt";
         };
-    return new Processed(label, paymentId, r.paymentState(), traceparent);
+    return new Processed(label, paymentId, attemptId, r.paymentState(), traceparent);
   }
 
   static boolean validSignature(String secret, byte[] raw, String header) {

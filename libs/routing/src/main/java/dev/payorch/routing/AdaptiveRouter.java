@@ -73,6 +73,8 @@ public final class AdaptiveRouter implements Router {
   @Override
   public RoutingDecision decide(RoutingRequest r) {
     List<GatewayOption> options = catalog.options(r.method(), r.currency());
+    // Read once: a switch in the middle of a decision must not mix two strategies.
+    RoutingStrategy strategy = catalog.strategy().orElse(config.strategy());
     List<String> open =
         options.stream()
             .filter(o -> o.enabled() && !r.triedGateways().contains(o.gateway()))
@@ -111,18 +113,20 @@ public final class AdaptiveRouter implements Router {
       } else if (failover && normalLeft && admissions.get(o.gateway()) == Admission.PROBE) {
         excluded = "probe_not_used_on_failover";
       }
-      all.add(score(o, r.amountMinor(), excluded, statsAvailable, counts.get(o.gateway())));
+      all.add(
+          score(strategy, o, r.amountMinor(), excluded, statsAvailable, counts.get(o.gateway())));
     }
     List<Candidate> eligible =
         all.stream().filter(c -> c.excluded() == null).sorted(BY_PRIORITY).toList();
     if (eligible.isEmpty()) {
-      return decision(null, "no eligible gateway", false, statsAvailable, all);
+      return decision(strategy, null, "no eligible gateway", false, statsAvailable, all);
     }
 
     if (!failover) {
       for (Candidate c : eligible) {
         if (admissions.get(c.gateway()) == Admission.PROBE) {
           return decision(
+              strategy,
               c,
               "probe: circuit breaker is half-open, testing recovery",
               true,
@@ -131,19 +135,21 @@ public final class AdaptiveRouter implements Router {
         }
       }
     }
-    if (config.strategy() == RoutingStrategy.STATIC) {
-      return decision(eligible.get(0), "static priority", false, statsAvailable, all);
+    if (strategy == RoutingStrategy.STATIC) {
+      return decision(strategy, eligible.get(0), "static priority", false, statsAvailable, all);
     }
     if (!statsAvailable) {
-      return decision(eligible.get(0), "stats unavailable: static priority", false, false, all);
+      return decision(
+          strategy, eligible.get(0), "stats unavailable: static priority", false, false, all);
     }
 
-    Candidate best = best(eligible);
+    Candidate best = best(strategy, eligible);
     if (!failover && eligible.size() > 1) {
       budget.earn();
-      Candidate sampled = max(eligible, c -> sampledScore(c, r.amountMinor()));
+      Candidate sampled = max(eligible, c -> sampledScore(strategy, c, r.amountMinor()));
       if (!sampled.gateway().equals(best.gateway()) && budget.trySpend()) {
         return decision(
+            strategy,
             sampled,
             String.format(
                 Locale.ROOT,
@@ -155,11 +161,16 @@ public final class AdaptiveRouter implements Router {
             all);
       }
     }
-    return decision(best, reason(best, eligible), false, true, all);
+    return decision(strategy, best, reason(strategy, best, eligible), false, true, all);
   }
 
   private Candidate score(
-      GatewayOption o, long amount, String excluded, boolean statsAvailable, GatewayCounts gc) {
+      RoutingStrategy strategy,
+      GatewayOption o,
+      long amount,
+      String excluded,
+      boolean statsAvailable,
+      GatewayCounts gc) {
     long fee = o.feeMinor(amount);
     if (!statsAvailable) {
       return new Candidate(o.gateway(), o.priority(), excluded, null, 0, 0, null, null, fee, null);
@@ -171,7 +182,7 @@ public final class AdaptiveRouter implements Router {
     double b = c.faults() + (1 - config.priorMean()) * config.priorWeight();
     double mean = a / (a + b);
     Double sample =
-        excluded == null && config.strategy() != RoutingStrategy.STATIC
+        excluded == null && strategy != RoutingStrategy.STATIC
             ? BetaSampler.sample(a, b, random)
             : null;
     return new Candidate(
@@ -184,25 +195,25 @@ public final class AdaptiveRouter implements Router {
         mean,
         sample,
         fee,
-        value(mean, amount, fee));
+        value(strategy, mean, amount, fee));
   }
 
   /** What a gateway with success rate {@code p} is worth for this payment under the strategy. */
-  private Double value(double p, long amount, long fee) {
-    return switch (config.strategy()) {
+  private Double value(RoutingStrategy strategy, double p, long amount, long fee) {
+    return switch (strategy) {
       case STATIC -> null;
       case SUCCESS_RATE -> p;
       case COST_AWARE -> p * (amount - fee) - (1 - p) * config.failCostMinor();
     };
   }
 
-  private double sampledScore(Candidate c, long amount) {
-    return value(c.sampledRate(), amount, c.feeMinor());
+  private double sampledScore(RoutingStrategy strategy, Candidate c, long amount) {
+    return value(strategy, c.sampledRate(), amount, c.feeMinor());
   }
 
-  private Candidate best(List<Candidate> eligible) {
+  private Candidate best(RoutingStrategy strategy, List<Candidate> eligible) {
     Candidate top = max(eligible, Candidate::score);
-    if (config.strategy() != RoutingStrategy.SUCCESS_RATE) return top;
+    if (strategy != RoutingStrategy.SUCCESS_RATE) return top;
     // 1e-9: a gap of exactly the margin is a tie despite floating-point error
     return eligible.stream()
         .filter(c -> c.score() >= top.score() - config.tieMargin() - 1e-9)
@@ -224,9 +235,9 @@ public final class AdaptiveRouter implements Router {
     return best;
   }
 
-  private String reason(Candidate best, List<Candidate> eligible) {
+  private String reason(RoutingStrategy strategy, Candidate best, List<Candidate> eligible) {
     if (eligible.size() == 1) return "only eligible gateway";
-    if (config.strategy() == RoutingStrategy.COST_AWARE) {
+    if (strategy == RoutingStrategy.COST_AWARE) {
       return String.format(
           Locale.ROOT,
           "best expected value: %.0f minor units at %s success and fee %d",
@@ -251,6 +262,7 @@ public final class AdaptiveRouter implements Router {
   }
 
   private RoutingDecision decision(
+      RoutingStrategy strategy,
       Candidate chosen,
       String reason,
       boolean exploration,
@@ -258,7 +270,7 @@ public final class AdaptiveRouter implements Router {
       List<Candidate> all) {
     return new RoutingDecision(
         chosen == null ? null : chosen.gateway(),
-        config.strategy(),
+        strategy,
         reason,
         exploration,
         statsAvailable,

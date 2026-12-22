@@ -151,6 +151,7 @@ The `resolving` state is the core safety rule: an unknown outcome is investigate
 | `settlement_files` | gateway, date, SHA-256, content as received | unique (gateway, date, checksum) |
 | `recon_runs` | gateway, date, file, checked-through time, open exceptions | one row per run |
 | `recon_exceptions` | gateway, settlement date, attempt id, exception type, subject, details, first and last seen, resolved at | one row per difference found, however often the job runs |
+| `routing_settings` | strategy chosen by an operator | at most one row; none means the configured default |
 
 ## Public API contracts
 
@@ -163,11 +164,12 @@ Every write endpoint requires an `Idempotency-Key` header, and every amount is a
 | `GET /v1/payments/{id}/decision` | Explain the routing decisions | Candidates, scores, chosen gateway and reason, per attempt |
 | `POST /v1/payments/{id}/refunds` | Refund a captured payment, fully or partly | Body: `amount_minor`. Returns `202` with a `pending` refund; the worker carries it out and `GET /v1/payments/{id}` shows the result. Idempotent; refund total can never exceed the captured amount (`422 refund_exceeds_captured`); only a captured payment qualifies (`409 payment_not_refundable`) |
 | `POST /v1/gateways/{gateway}/webhooks` | Receive gateway events | HMAC signature verified; deduplicated by event id |
-| `GET /v1/routing/stats` | Live stats per gateway, method and bank | Success rate, latency, breaker state |
-| `PUT /v1/routing/strategy` | Switch routing strategy | `static`, `success_rate`, `cost_aware` |
-| `PUT /v1/gateways/{gateway}` | Enable, disable or set fees for a gateway | Admin only |
+| `GET /v1/routing/stats` | Live stats per gateway, method and bank | Admin only. Success rate, sample counts, breaker state, fees. Latency is in the metrics |
+| `PUT /v1/routing/strategy` | Switch routing strategy | Admin only. `static`, `success_rate`, `cost_aware`; stored in Postgres, live on every instance within 5 s |
+| `PUT /v1/gateways/{gateway}` | Enable, disable or set fees for a gateway | Admin only. Refuses to switch off the last enabled gateway of a method (`409 last_enabled_gateway`) |
+| `GET /internal/payments`, `GET /internal/payments/{id}`, `GET /internal/exceptions` | Search, one payment's whole story, and what needs a person | Admin only, read-only; used by the dashboard |
 
-Authentication: a merchant API key in the `Authorization` header, and a separate admin key for admin routes. Keep it simple; auth is not the focus.
+Authentication: a merchant API key in the `Authorization` header, and a separate admin key (`X-Admin-Key`) for admin routes. Keep it simple; auth is not the focus.
 
 ### Idempotency semantics
 
@@ -382,7 +384,7 @@ Money and state metrics are counted after the database commit (D-055). Labels co
 
 ### Tracing and logs
 
-OpenTelemetry spans for the API request, routing decision, each gateway call, status resolution and outbox publishing. Logs are structured JSON. Grafana shows the metrics and links to traces.
+OpenTelemetry spans for the API request, routing decision, each gateway call, status resolution and outbox publishing. The trace context is stored with the payment, its attempts and its events, so later work by the worker or a webhook joins the same trace (D-056). Logs are structured JSON. Grafana shows the metrics and links to traces.
 
 ### Dashboard (Next.js)
 

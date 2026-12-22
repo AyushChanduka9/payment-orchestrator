@@ -3,7 +3,9 @@ package dev.payorch.engine;
 import dev.payorch.core.PaymentMethod;
 import dev.payorch.routing.GatewayCatalog;
 import dev.payorch.routing.GatewayOption;
+import dev.payorch.routing.RoutingStrategy;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
@@ -21,7 +23,7 @@ public final class JdbcGatewayCatalog implements GatewayCatalog {
 
   private record Row(PaymentMethod method, Set<String> currencies, GatewayOption option) {}
 
-  private record Loaded(List<Row> rows, long atMs) {}
+  private record Loaded(List<Row> rows, Optional<RoutingStrategy> strategy, long atMs) {}
 
   private final JdbcTemplate jdbc;
   private final long maxAgeMs;
@@ -49,6 +51,13 @@ public final class JdbcGatewayCatalog implements GatewayCatalog {
         .toList();
   }
 
+  /** From the same copy as {@link #options}, which also keeps it fresh. */
+  @Override
+  public Optional<RoutingStrategy> strategy() {
+    Loaded l = loaded;
+    return (l == null ? load() : l).strategy();
+  }
+
   private void reload() {
     try {
       load();
@@ -74,7 +83,14 @@ public final class JdbcGatewayCatalog implements GatewayCatalog {
                         rs.getBoolean("enabled"),
                         rs.getInt("fee_bps"),
                         rs.getLong("fee_fixed_minor"))));
-    loaded = new Loaded(rows, clock.getAsLong());
+    Optional<RoutingStrategy> strategy =
+        jdbc
+            .query(
+                "SELECT strategy FROM routing_settings",
+                (rs, i) -> RoutingStrategy.fromConfig(rs.getString(1)))
+            .stream()
+            .findFirst();
+    loaded = new Loaded(rows, strategy, clock.getAsLong());
     return loaded;
   }
 }

@@ -1,5 +1,8 @@
 package dev.payorch.api;
 
+import dev.payorch.api.admin.PaymentExplorer;
+import dev.payorch.api.admin.RoutingAdmin;
+import dev.payorch.api.auth.AdminKeyFilter;
 import dev.payorch.api.auth.ApiKeyFilter;
 import dev.payorch.api.idempotency.IdempotencyRepository;
 import dev.payorch.api.payment.PaymentService;
@@ -16,6 +19,7 @@ import dev.payorch.gateway.SimulatedGatewayClient;
 import dev.payorch.routing.BreakerGatewayHealth;
 import dev.payorch.routing.Router;
 import dev.payorch.routing.RoutingStats;
+import dev.payorch.routing.RoutingStrategy;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +40,30 @@ class AppConfig {
     FilterRegistrationBean<ApiKeyFilter> reg = new FilterRegistrationBean<>(new ApiKeyFilter(jdbc));
     reg.addUrlPatterns("/v1/*");
     return reg;
+  }
+
+  @Bean
+  FilterRegistrationBean<AdminKeyFilter> adminKeyFilter(
+      @Value("${payorch.admin-key:admin_key_dev}") String adminKey) {
+    FilterRegistrationBean<AdminKeyFilter> reg =
+        new FilterRegistrationBean<>(new AdminKeyFilter(adminKey));
+    reg.addUrlPatterns("/v1/routing/*", "/v1/gateways/*", "/internal/*");
+    return reg;
+  }
+
+  @Bean
+  RoutingAdmin routingAdmin(
+      JdbcTemplate jdbc,
+      TransactionTemplate tx,
+      RoutingStats stats,
+      BreakerGatewayHealth health,
+      @Value("${payorch.routing.strategy:success-rate}") String strategy) {
+    return new RoutingAdmin(jdbc, tx, stats, health, RoutingStrategy.fromConfig(strategy));
+  }
+
+  @Bean
+  PaymentExplorer paymentExplorer(JdbcTemplate jdbc, PaymentRepository payments) {
+    return new PaymentExplorer(jdbc, payments);
   }
 
   @Bean

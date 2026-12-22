@@ -174,7 +174,7 @@ services:
       - ./infra/observability/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
-    mem_limit: 384m
+    mem_limit: 512m
 
 volumes:
   pgdata:

@@ -59,7 +59,7 @@ public class RoutingConfiguration {
     RedisRoutingStats stats =
         new RedisRoutingStats(
             redis.template(), new StatsWindow(window.toMillis(), 5_000, maxAttempts));
-    stats.warmUp();
+    TraceSpan.unrecorded(stats::warmUp);
     return stats;
   }
 
