@@ -21,3 +21,4 @@ next-env.d.ts
 # Tooling
 .claude/settings.local.json
 .jqwik-database
+__pycache__/

@@ -1,0 +1,8 @@
+# For comparing strategies only: Postgres in memory, so several stacks can run side by side without
+# queueing for one disk (D-053). Never use it to measure speed.
+services:
+  postgres:
+    environment:
+      PGDATA: /pgmem/data
+    tmpfs:
+      - /pgmem

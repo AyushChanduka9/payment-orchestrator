@@ -10,6 +10,7 @@ x-java-service: &java-service
     DB_USER: payorch
     DB_PASSWORD: payorch
     REDIS_HOST: redis
+    SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${DB_POOL:-20}
     PAYORCH_ADMIN_KEY: ${ADMIN_KEY:-admin_key_dev}
     # static, success-rate or cost-aware
     PAYORCH_ROUTING_STRATEGY: ${ROUTING_STRATEGY:-success-rate}
@@ -19,6 +20,7 @@ x-java-service: &java-service
     OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
     # The polling jobs run several times a second; the work they find is traced by hand (D-056).
     OTEL_INSTRUMENTATION_SPRING_SCHEDULING_ENABLED: "false"
+    OTEL_JAVAAGENT_ENABLED: ${TRACING_AGENT:-true}
     OTEL_METRICS_EXPORTER: none
     OTEL_LOGS_EXPORTER: none
   depends_on:
@@ -79,6 +81,8 @@ services:
       <<: *java-env
       OTEL_SERVICE_NAME: payments-api
       PAYORCH_GATEWAYS_BASE_URL: http://simulator:4000/gateways
+      # New payments get a 503 while this many requests wait for the database.
+      PAYORCH_OVERLOAD_MAX_WAITING_FOR_DB: ${PAYORCH_OVERLOAD_MAX_WAITING_FOR_DB:-100}
       # whsec_alpha_dev is the simulator's published dev secret (see simulator/README.md)
     depends_on:
       migrate:
