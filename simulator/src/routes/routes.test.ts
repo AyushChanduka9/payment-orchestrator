@@ -123,7 +123,7 @@ describe('gateway HTTP API', () => {
       url: `/gateways/alpha/settlements?date=${today}`,
     });
     expect(csv.headers['content-type']).toContain('text/csv');
-    expect(csv.body.split('\n')[0]).toContain('charge_id,reference');
+    expect(csv.body.split('\n')[0]).toContain('charge_id,reversal_id,reference');
     expect(csv.body).toContain(',charge,');
     expect(
       (await app.inject({ method: 'GET', url: '/gateways/alpha/settlements?date=yesterday' }))

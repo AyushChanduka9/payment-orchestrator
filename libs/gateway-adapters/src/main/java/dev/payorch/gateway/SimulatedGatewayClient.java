@@ -7,6 +7,7 @@ import dev.payorch.core.StatusReport;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -84,6 +85,18 @@ public final class SimulatedGatewayClient implements GatewayClient {
     } catch (Exception e) {
       return StatusReport.of(StatusAnswer.UNAVAILABLE);
     }
+  }
+
+  @Override
+  public SettlementReport settlement(LocalDate date) {
+    Raw raw =
+        http.get()
+            .uri("/settlements?date={d}", date.toString())
+            .exchange((rq, rs) -> new Raw(rs.getStatusCode().value(), read(rs)), false);
+    if (raw.status() != 200) {
+      throw new IllegalStateException(name + " settlement report: HTTP " + raw.status());
+    }
+    return SettlementReport.parse(raw.body());
   }
 
   @Override

@@ -15,6 +15,8 @@ import dev.payorch.worker.resolver.ResolverConfig;
 import dev.payorch.worker.resolver.StatusResolverJob;
 import dev.payorch.worker.reversal.ReversalConfig;
 import dev.payorch.worker.reversal.ReversalExecutor;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
@@ -128,6 +130,22 @@ class LedgerIT {
     });
     assertThat(env.paymentState(ids[0])).isEqualTo("attempt_pending");
     assertThat(events(ids[0])).isEmpty();
+  }
+
+  /** The same checks the live runs use must accept correct books and notice wrong ones. */
+  @Test
+  void theLedgerCheckAcceptsCorrectBooksAndNoticesWrongOnes() throws Exception {
+    String check = Files.readString(Path.of("../../db/checks/ledger.sql"));
+    aDoubleChargeIsOwedToTheCustomer_neverToTheMerchant_andWeAbsorbItsFee();
+    assertThat(JDBC.queryForList(check)).isEmpty();
+
+    paymentWithAttempt("failed", "succeeded"); // a charge nobody booked
+    assertThat(JDBC.queryForList(check))
+        .extracting(r -> r.get("violation"))
+        .contains(
+            "charge without a ledger entry",
+            "charge without a known fee",
+            "gateway_clearing is wrong");
   }
 
   // ---- what the database refuses, whatever the code does -------------------------------------

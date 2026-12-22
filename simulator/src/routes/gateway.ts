@@ -101,6 +101,6 @@ export function gatewayRoutes(app: FastifyInstance, sim: Simulator): void {
     if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return badRequest(reply, 'query parameter date=YYYY-MM-DD is required');
     }
-    return reply.type('text/csv').send(settlementCsv(gw.charges.values(), date));
+    return reply.type('text/csv').send(settlementCsv(gw.settlement(date).rows));
   });
 }

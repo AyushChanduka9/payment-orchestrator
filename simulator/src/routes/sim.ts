@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { errorBody, gatewayParam } from '../model/api.js';
 import { gatewayConfigSchema } from '../model/config.js';
+import { settlementFaultsSchema } from '../gateway/settlement.js';
 import { loadScenario, listScenarios } from '../scenario/loader.js';
 import { startScenario } from '../scenario/runner.js';
 import { groundTruthNdjson, summary, windows } from '../truth/truth.js';
@@ -85,6 +86,27 @@ export function simRoutes(app: FastifyInstance, sim: Simulator, scenarioDir: str
       const details = err instanceof z.ZodError ? err.issues : String(err);
       return reply.code(400).send(errorBody('invalid_config', 'Config patch rejected', details));
     }
+  });
+
+  app.put('/sim/gateways/:gateway/settlement-faults', (req, reply) => {
+    const gw = gatewayParam.safeParse((req.params as Record<string, unknown>)['gateway']);
+    if (!gw.success) return reply.code(404).send(errorBody('unknown_gateway', 'No such gateway'));
+    const faults = settlementFaultsSchema.safeParse(req.body ?? {});
+    if (!faults.success) {
+      return reply
+        .code(400)
+        .send(errorBody('invalid_request', 'Invalid settlement faults', faults.error.issues));
+    }
+    sim.gateways[gw.data].settlementFaults = faults.data;
+    return faults.data;
+  });
+
+  /** Which charges the report for `date` lies about: the answer key for a reconciliation test. */
+  app.get('/sim/gateways/:gateway/settlement-faults', (req, reply) => {
+    const gw = gatewayParam.safeParse((req.params as Record<string, unknown>)['gateway']);
+    if (!gw.success) return reply.code(404).send(errorBody('unknown_gateway', 'No such gateway'));
+    const date = (req.query as Record<string, string | undefined>)['date'] ?? '';
+    return { injected: sim.gateways[gw.data].settlement(date).injected };
   });
 
   app.get('/sim/config-schema', () => ({ keys: Object.keys(gatewayConfigSchema.shape) }));

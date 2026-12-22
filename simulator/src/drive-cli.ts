@@ -38,24 +38,29 @@ interface View {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 const outcomes: (Outcome & { id: string | null })[] = [];
 let errors = 0;
+let refunds = 0;
+
+function post(urlPath: string, key: string, body: object): Promise<Response> {
+  return fetch(`${api}${urlPath}`, {
+    method: 'POST',
+    headers: {
+      authorization: auth,
+      'content-type': 'application/json',
+      'idempotency-key': `${run}-${key}`,
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000),
+  });
+}
 
 async function send(t: TrafficItem): Promise<void> {
   try {
-    const res = await fetch(`${api}/v1/payments`, {
-      method: 'POST',
-      headers: {
-        authorization: auth,
-        'content-type': 'application/json',
-        'idempotency-key': `${run}-${t.reference}`,
-      },
-      body: JSON.stringify({
-        amount_minor: t.amountMinor,
-        currency: t.currency,
-        method: t.method,
-        instrument: t.instrument,
-        customer_ref: t.reference,
-      }),
-      signal: AbortSignal.timeout(30_000),
+    const res = await post('/v1/payments', t.reference, {
+      amount_minor: t.amountMinor,
+      currency: t.currency,
+      method: t.method,
+      instrument: t.instrument,
+      customer_ref: t.reference,
     });
     if (!res.ok) throw new Error(`HTTP ${String(res.status)}`);
     const v = (await res.json()) as View;
@@ -66,6 +71,14 @@ async function send(t: TrafficItem): Promise<void> {
       state: v.state,
       attempts: v.attempts.length,
     });
+    if (t.refund !== null && v.state === 'captured') {
+      await sleep(t.refund.afterMs);
+      const r = await post(`/v1/payments/${v.id}/refunds`, `rf-${t.reference}`, {
+        amount_minor: t.refund.amountMinor,
+      });
+      if (!r.ok) throw new Error(`refund: HTTP ${String(r.status)}`);
+      refunds++;
+    }
   } catch (e) {
     errors++;
     if (errors <= 5) console.error(`${t.reference}: ${String(e)}`);
@@ -113,6 +126,7 @@ const result = {
   seed,
   payments: outcomes.length,
   errors,
+  refunds,
   states,
   routingLatencyP99AtMostMs:
     (quantileUpperBound(metrics, 'routing_latency_seconds', 0.99) ?? NaN) * 1000,

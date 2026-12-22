@@ -14,6 +14,8 @@ import dev.payorch.routing.Router;
 import dev.payorch.routing.RoutingStats;
 import dev.payorch.worker.outbox.OutboxPublisher;
 import dev.payorch.worker.outbox.OutboxScheduler;
+import dev.payorch.worker.recon.ReconJob;
+import dev.payorch.worker.recon.ReconScheduler;
 import dev.payorch.worker.resolver.ResolverConfig;
 import dev.payorch.worker.resolver.StatusResolverJob;
 import dev.payorch.worker.reversal.RefundExecutor;
@@ -25,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -129,6 +132,23 @@ class WorkerConfig {
       JdbcTemplate jdbc, TransactionTemplate tx, GatewayClients gateways) {
     return new RefundExecutor(
         jdbc, tx, gateways, ReversalConfig.defaults(), new java.util.Random());
+  }
+
+  @Bean
+  ReconJob reconJob(
+      JdbcTemplate jdbc,
+      TransactionTemplate tx,
+      GatewayClients gateways,
+      @Value("${payorch.recon.grace:10m}") Duration grace,
+      @Value("${payorch.recon.lookback-days:3}") int lookbackDays) {
+    return new ReconJob(jdbc, tx, gateways, grace, lookbackDays);
+  }
+
+  /** Off in local compose: the simulator forgets past days when it restarts. */
+  @Bean
+  @ConditionalOnProperty(name = "payorch.recon.daily", matchIfMissing = true)
+  ReconScheduler reconScheduler(ReconJob job) {
+    return new ReconScheduler(job);
   }
 
   @Bean

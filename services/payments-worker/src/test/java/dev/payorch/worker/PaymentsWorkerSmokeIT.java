@@ -82,4 +82,27 @@ class PaymentsWorkerSmokeIT {
     String body = http.getForObject("/actuator/prometheus", String.class);
     assertThat(body).contains("service=\"payments-worker\"");
   }
+
+  @Test
+  void reconciliationOnDemandNeedsTheAdminKey() {
+    String url = "/internal/recon/runs?gateway=alpha&date=2026-01-01";
+    assertThat(http.postForEntity(url, null, String.class).getStatusCode().value()).isEqualTo(401);
+    var headers = new org.springframework.http.HttpHeaders();
+    headers.set("X-Admin-Key", "wrong");
+    assertThat(
+            http.postForEntity(
+                    url, new org.springframework.http.HttpEntity<>(headers), String.class)
+                .getStatusCode()
+                .value())
+        .isEqualTo(401);
+    headers.set("X-Admin-Key", "admin_key_dev");
+    assertThat(
+            http.postForEntity(
+                    url.replace("alpha", "nobody"),
+                    new org.springframework.http.HttpEntity<>(headers),
+                    String.class)
+                .getStatusCode()
+                .value())
+        .isEqualTo(404);
+  }
 }

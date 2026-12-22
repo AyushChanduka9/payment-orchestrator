@@ -219,8 +219,36 @@ class SimulatorContractIT {
     UUID charge = UUID.randomUUID();
     client.charge(command(charge));
     assertThat(client.refund(new ReversalCommand(UUID.randomUUID(), charge, 10_000)))
-        .isEqualTo(new ReversalResult.Done());
+        .isInstanceOfSatisfying(
+            ReversalResult.Done.class,
+            done -> assertThat(done.gatewayRef()).startsWith("alpha_rf_")); // kept on our refund
     assertThat(client.refund(new ReversalCommand(UUID.randomUUID(), charge, 1)))
         .isEqualTo(new ReversalResult.Rejected("refund_exceeds_captured"));
+  }
+
+  @Test
+  void theSettlementReportIsReadable_andCarriesOurRefundId_andFeesMatchTheStatusApi()
+      throws Exception {
+    patchAlpha("{\"methods\":{\"card\":{\"successRate\":1,\"timeoutProb\":0," + FAST + "}}}");
+    java.time.LocalDate before = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+    UUID charge = UUID.randomUUID();
+    UUID refund = UUID.randomUUID();
+    client.charge(command(charge));
+    client.refund(new ReversalCommand(refund, charge, 2_500));
+    var rows = new java.util.ArrayList<>(client.settlement(before).rows());
+    if (rows.size() < 2) rows.addAll(client.settlement(before.plusDays(1)).rows()); // midnight
+    assertThat(rows)
+        .extracting(
+            r -> r.type() + " " + r.chargeId() + " " + r.reversalId() + " " + r.amountMinor())
+        .containsExactlyInAnyOrder(
+            "charge " + charge + "  10000", "refund " + charge + " " + refund + " 2500");
+    assertThat(client.status(charge).feeMinor())
+        .isPositive()
+        .isEqualTo(
+            rows.stream()
+                .filter(r -> r.type().equals("charge"))
+                .findFirst()
+                .orElseThrow()
+                .feeMinor());
   }
 }

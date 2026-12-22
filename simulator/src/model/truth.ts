@@ -51,5 +51,7 @@ export interface ChargeRecord {
   completedAtMs?: number;
   refunds: RefundTruth[];
   voidedAtMs?: number;
+  /** The idempotency key of the void. */
+  voidKey?: string;
   webhooks: WebhookTruth[];
 }

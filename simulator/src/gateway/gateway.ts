@@ -13,6 +13,7 @@ import {
 import type { GatewayConfig, GatewayName, MethodName } from '../model/config.js';
 import type { ChargeRecord } from '../model/truth.js';
 import { decide } from './decide.js';
+import { injectFaults, NO_FAULTS, settlementRows, type SettlementFaults } from './settlement.js';
 import type { WebhookDispatcher } from './webhooks.js';
 
 export interface GatewayContext {
@@ -55,6 +56,9 @@ export class Gateway {
   readonly charges = new Map<string, ChargeRecord>();
   readonly rejected = { rateLimited: 0, configError: 0, keyReused: 0 };
 
+  /** Mistakes to put in the settlement report (see settlement.ts). */
+  settlementFaults: SettlementFaults = NO_FAULTS;
+
   private readonly refundsByKey = new Map<string, { hash: string; result: RestResult }>();
   private readonly voidsByKey = new Map<string, { hash: string; result: RestResult }>();
   private readonly buckets = new Map<MethodName, TokenBucket>();
@@ -64,6 +68,15 @@ export class Gateway {
     readonly name: GatewayName,
     private readonly ctx: GatewayContext,
   ) {}
+
+  /** The settlement report for a UTC day, and which faults were put into it. */
+  settlement(date: string): ReturnType<typeof injectFaults> {
+    return injectFaults(
+      settlementRows(this.charges.values(), date),
+      this.settlementFaults,
+      this.ctx.seed,
+    );
+  }
 
   charge(key: string, req: ChargeRequest): ChargeResult {
     const cfg = this.ctx.config(this.name);
@@ -283,6 +296,7 @@ export class Gateway {
       };
     }
     rec.voidedAtMs = now;
+    rec.voidKey = idemKey;
     const result: RestResult = { http: 201, body: { charge_id: rec.key, status: 'voided' } };
     this.voidsByKey.set(idemKey, { hash, result });
     this.ctx.webhooks.emit(this.name, rec, 'void.succeeded', this.chargeData(rec));

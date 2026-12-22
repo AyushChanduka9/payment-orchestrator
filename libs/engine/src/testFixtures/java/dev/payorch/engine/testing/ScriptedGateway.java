@@ -7,6 +7,8 @@ import dev.payorch.gateway.ChargeCommand;
 import dev.payorch.gateway.GatewayClient;
 import dev.payorch.gateway.ReversalCommand;
 import dev.payorch.gateway.ReversalResult;
+import dev.payorch.gateway.SettlementReport;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -33,7 +35,11 @@ public class ScriptedGateway implements GatewayClient {
   public volatile Function<String, ReversalResult> reversalBehaviour =
       kind -> new ReversalResult.Done();
 
+  public volatile Function<LocalDate, String> settlementBehaviour =
+      d -> SettlementReport.HEADER + "\n";
+
   public void reset() {
+    settlementBehaviour = d -> SettlementReport.HEADER + "\n";
     calls.clear();
     statusCalls.clear();
     reversalCalls.clear();
@@ -57,6 +63,11 @@ public class ScriptedGateway implements GatewayClient {
   public StatusReport status(UUID attemptId) {
     statusCalls.add(attemptId);
     return statusBehaviour.apply(attemptId);
+  }
+
+  @Override
+  public SettlementReport settlement(LocalDate date) {
+    return SettlementReport.parse(settlementBehaviour.apply(date));
   }
 
   @Override
