@@ -12,8 +12,12 @@ x-java-service: &java-service
     REDIS_HOST: redis
     # static, success-rate or cost-aware
     PAYORCH_ROUTING_STRATEGY: ${ROUTING_STRATEGY:-success-rate}
-    # No trace backend yet (Phase 7), so exporters are off. The agent still adds trace_id to logs.
-    OTEL_TRACES_EXPORTER: none
+    # `make up-observability` sets this to otlp and starts Tempo. The agent adds trace_id to logs
+    # either way.
+    OTEL_TRACES_EXPORTER: ${TRACES_EXPORTER:-none}
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    # The polling jobs run several times a second; the work they find is traced by hand (D-056).
+    OTEL_INSTRUMENTATION_SPRING_SCHEDULING_ENABLED: "false"
     OTEL_METRICS_EXPORTER: none
     OTEL_LOGS_EXPORTER: none
   depends_on:
@@ -133,6 +137,44 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  # Metrics and traces, only with `--profile observability`. Reachable from this machine only.
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [observability]
+    volumes:
+      - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    mem_limit: 256m
+
+  tempo:
+    image: grafana/tempo:2.10.11
+    profiles: [observability]
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./infra/observability/tempo.yaml:/etc/tempo.yaml:ro
+    ports:
+      - "127.0.0.1:${TEMPO_PORT:-3200}:3200"
+    mem_limit: 512m
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    profiles: [observability]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/payments.json
+    volumes:
+      - ./infra/observability/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./infra/observability/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    mem_limit: 384m
 
 volumes:
   pgdata:

@@ -1,5 +1,6 @@
 package dev.payorch.worker.outbox;
 
+import dev.payorch.observability.TraceSpan;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -16,9 +17,11 @@ public class OutboxScheduler {
   @Scheduled(fixedDelayString = "${payorch.outbox.poll-interval:200ms}")
   void tick() {
     try {
-      while (publisher.publishBatch() > 0) {
-        // keep draining until the outbox is empty
-      }
+      TraceSpan.unrecorded(() -> {
+        while (publisher.publishBatch() > 0) {
+          // keep draining until the outbox is empty
+        }
+      });
     } catch (RuntimeException e) {
       log.warn("outbox batch failed; will retry on the next tick", e);
     }

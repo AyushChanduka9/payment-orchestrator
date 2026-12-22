@@ -5,6 +5,7 @@ import dev.payorch.engine.GatewayClients;
 import dev.payorch.engine.RefundRepository;
 import dev.payorch.gateway.ReversalCommand;
 import dev.payorch.gateway.ReversalResult;
+import dev.payorch.observability.TraceSpan;
 import java.util.List;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
@@ -24,7 +25,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class RefundExecutor {
   private static final Logger log = LoggerFactory.getLogger(RefundExecutor.class);
 
-  private record Due(UUID id, UUID attemptId, String gateway, long amountMinor, int tries) {}
+  private record Due(
+      UUID id, UUID attemptId, String gateway, long amountMinor, int tries, String traceparent) {}
 
   private final JdbcTemplate jdbc;
   private final TransactionTemplate tx;
@@ -51,7 +53,10 @@ public class RefundExecutor {
   public int runOnce() {
     List<Due> due = claim();
     for (Due d : due) {
-      try {
+      try (TraceSpan span =
+          TraceSpan.resume(d.traceparent(), "merchant refund")
+              .tag("gateway", d.gateway())
+              .attempt(d.attemptId())) {
         execute(d);
       } catch (RuntimeException e) {
         log.warn("refund {} failed unexpectedly; the claim lease will retry it", d.id(), e);
@@ -65,14 +70,16 @@ public class RefundExecutor {
         "UPDATE refunds SET tries = tries + 1, next_try_at = now() + make_interval(secs => ?),"
             + " updated_at = now() WHERE id IN (SELECT id FROM refunds WHERE state = 'pending'"
             + " AND next_try_at <= now() ORDER BY next_try_at LIMIT ? FOR UPDATE SKIP LOCKED)"
-            + " RETURNING id, attempt_id, gateway, amount_minor, tries",
+            + " RETURNING id, attempt_id, gateway, amount_minor, tries,"
+            + " (SELECT traceparent FROM payment_attempts a WHERE a.id = attempt_id) AS traceparent",
         (rs, i) ->
             new Due(
                 rs.getObject("id", UUID.class),
                 rs.getObject("attempt_id", UUID.class),
                 rs.getString("gateway"),
                 rs.getLong("amount_minor"),
-                rs.getInt("tries")),
+                rs.getInt("tries"),
+                rs.getString("traceparent")),
         config.claimLease().toMillis() / 1000.0,
         config.batchSize());
   }

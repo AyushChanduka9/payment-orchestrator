@@ -1,5 +1,6 @@
 package dev.payorch.worker.outbox;
 
+import dev.payorch.observability.TraceSpan;
 import dev.payorch.queue.Queue;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,7 +37,25 @@ public class OutboxPublisher {
     this.batchSize = batchSize;
   }
 
-  private record Row(String id, String aggregateId, String type, String payload) {}
+  private record Row(
+      String id, String aggregateId, String type, String payload, String traceparent) {}
+
+  private void publish(Row row, Map<String, String> message) {
+    if (row.traceparent() == null) {
+      send(row, message);
+      return;
+    }
+    message.put("traceparent", row.traceparent());
+    try (TraceSpan span =
+        TraceSpan.resume(row.traceparent(), "outbox publish").tag("event_type", row.type())) {
+      send(row, message);
+    }
+  }
+
+  private void send(Row row, Map<String, String> message) {
+    queue.publish(topic, message);
+    jdbc.update("UPDATE outbox_events SET published_at = now() WHERE id = ?::uuid", row.id());
+  }
 
   /** Publishes one batch; returns how many events it handled. */
   public int publishBatch() {
@@ -44,14 +63,16 @@ public class OutboxPublisher {
         tx.execute(st -> {
           List<Row> rows =
               jdbc.query(
-                  "SELECT id, aggregate_id, event_type, payload::text AS payload FROM outbox_events"
+                  "SELECT id, aggregate_id, event_type, payload::text AS payload, traceparent"
+                      + " FROM outbox_events"
                       + " WHERE published_at IS NULL ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED",
                   (rs, i) ->
                       new Row(
                           rs.getString("id"),
                           rs.getString("aggregate_id"),
                           rs.getString("event_type"),
-                          rs.getString("payload")),
+                          rs.getString("payload"),
+                          rs.getString("traceparent")),
                   batchSize);
           for (Row row : rows) {
             Map<String, String> message = new LinkedHashMap<>();
@@ -59,9 +80,7 @@ public class OutboxPublisher {
             message.put("aggregate_id", row.aggregateId());
             message.put("type", row.type());
             message.put("payload", row.payload());
-            queue.publish(topic, message);
-            jdbc.update(
-                "UPDATE outbox_events SET published_at = now() WHERE id = ?::uuid", row.id());
+            publish(row, message);
           }
           return rows.size();
         });

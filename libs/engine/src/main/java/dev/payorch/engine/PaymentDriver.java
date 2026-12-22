@@ -11,6 +11,7 @@ import dev.payorch.engine.PaymentRepository.AttemptRow;
 import dev.payorch.engine.PaymentRepository.PaymentRow;
 import dev.payorch.gateway.ChargeCommand;
 import dev.payorch.observability.LogContext;
+import dev.payorch.observability.TraceSpan;
 import dev.payorch.routing.BankBuckets;
 import dev.payorch.routing.GatewayHealth;
 import dev.payorch.routing.Router;
@@ -127,16 +128,7 @@ public class PaymentDriver {
   private boolean route(PaymentRow p) {
     List<AttemptRow> before = payments.attempts(p.id());
     int attemptsSoFar = before.size();
-    RoutingDecision decision =
-        attemptsSoFar >= maxAttempts
-            ? null
-            : router.decide(
-                new RoutingRequest(
-                    p.method(),
-                    p.currency(),
-                    p.amountMinor(),
-                    p.instrument(),
-                    payments.triedGateways(p.id())));
+    RoutingDecision decision = attemptsSoFar >= maxAttempts ? null : decide(p);
     if (decision == null || decision.gateway().isEmpty()) {
       if (decision != null)
         log.warn("no eligible gateway for {}: {}", p.id(), decision.candidates());
@@ -157,7 +149,8 @@ public class PaymentDriver {
       metrics.failover(
           last.gateway(), gateway, last.wasUnknown() ? "confirmed_not_charged" : "soft_failure");
     }
-    try (LogContext ignored = LogContext.forAttempt(p.id(), attemptId)) {
+    try (TraceSpan span = TraceSpan.start("gateway attempt").tag("gateway", gateway);
+        LogContext ignored = LogContext.forAttempt(p.id(), attemptId)) {
       long calledAt = System.nanoTime();
       GatewayResult result =
           gateways
@@ -170,6 +163,7 @@ public class PaymentDriver {
                       p.instrument(),
                       p.customerRef()));
       metrics.attemptLatency(gateway, p.method(), Duration.ofNanos(System.nanoTime() - calledAt));
+      span.tag("result", result.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT));
       FailureAction action = FailureClassifier.classify(result);
       health.record(gateway, p.method(), isGatewayFault(result));
       if (!(result instanceof GatewayResult.Declined)) {
@@ -191,6 +185,24 @@ public class PaymentDriver {
       applier.applyAttemptOutcome(attemptId, report(result));
     }
     return true;
+  }
+
+  private RoutingDecision decide(PaymentRow p) {
+    try (TraceSpan span = TraceSpan.start("routing decision").payment(p.id())) {
+      RoutingDecision d =
+          router.decide(
+              new RoutingRequest(
+                  p.method(),
+                  p.currency(),
+                  p.amountMinor(),
+                  p.instrument(),
+                  payments.triedGateways(p.id())));
+      span.tag("strategy", d.strategy().db())
+          .tag("gateway", d.gateway().orElse("none"))
+          .tag("reason", d.reason())
+          .tag("exploration", String.valueOf(d.exploration()));
+      return d;
+    }
   }
 
   private static boolean isGatewayFault(GatewayResult r) {

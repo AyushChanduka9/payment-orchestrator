@@ -1,5 +1,6 @@
 package dev.payorch.observability;
 
+import io.opentelemetry.api.trace.Span;
 import java.util.UUID;
 import org.slf4j.MDC;
 
@@ -43,6 +44,7 @@ public final class LogContext implements AutoCloseable {
   private static void put(String key, UUID value) {
     if (value != null) {
       MDC.put(key, value.toString());
+      Span.current().setAttribute(key, value.toString()); // so traces can be found by payment
     }
   }
 

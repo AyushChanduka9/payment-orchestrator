@@ -17,6 +17,7 @@ dependencies {
 dependencies {
     testFixturesApi(project(":libs:core"))
     testFixturesApi(project(":libs:gateway-adapters"))
+    testFixturesApi(testFixtures(project(":libs:observability")))
     testFixturesApi(platform(rootProject.libs.spring.boot.bom))
     testFixturesApi("org.springframework.boot:spring-boot-starter-jdbc")
     testFixturesApi("org.testcontainers:postgresql")

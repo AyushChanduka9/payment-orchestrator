@@ -2,6 +2,7 @@ package dev.payorch.worker.sweeper;
 
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.observability.LogContext;
+import dev.payorch.observability.TraceSpan;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -58,7 +59,8 @@ public class PaymentSweeper {
               graceSeconds);
       if (claimed != 1) continue; // another sweeper (or the request itself) got there first
       picked++;
-      try (LogContext ignored = LogContext.forPayment(id)) {
+      try (TraceSpan span = TraceSpan.resume(traceparent(id), "sweeper recovery");
+          LogContext ignored = LogContext.forPayment(id)) {
         log.warn("sweeper continuing stalled payment {}", id);
         driver.recover(id, budgetMs);
       } catch (RuntimeException e) {
@@ -66,5 +68,15 @@ public class PaymentSweeper {
       }
     }
     return picked;
+  }
+
+  /** The trace of whatever last happened to the payment. It may have no attempt yet. */
+  private String traceparent(UUID paymentId) {
+    return jdbc.query(
+        "SELECT COALESCE((SELECT traceparent FROM payment_attempts WHERE payment_id = ?"
+            + " ORDER BY attempt_no DESC LIMIT 1), traceparent) FROM payments WHERE id = ?",
+        rs -> rs.next() ? rs.getString(1) : null,
+        paymentId,
+        paymentId);
   }
 }

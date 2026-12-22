@@ -14,6 +14,7 @@ import dev.payorch.engine.OutcomeReport;
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
 import dev.payorch.observability.LogContext;
+import dev.payorch.observability.TraceSpan;
 import java.util.List;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
@@ -46,7 +47,8 @@ public class StatusResolverJob {
       int checkCount,
       long ageMs,
       boolean pastDeadline,
-      boolean parked) {}
+      boolean parked,
+      String traceparent) {}
 
   private final JdbcTemplate jdbc;
   private final TransactionTemplate tx;
@@ -80,7 +82,9 @@ public class StatusResolverJob {
   public int runOnce() {
     List<Due> due = claim();
     for (Due d : due) {
-      try (LogContext ignored = LogContext.forAttempt(d.paymentId(), d.attemptId())) {
+      try (TraceSpan span =
+              TraceSpan.resume(d.traceparent(), "status check").tag("gateway", d.gateway());
+          LogContext ignored = LogContext.forAttempt(d.paymentId(), d.attemptId())) {
         check(d);
       } catch (RuntimeException e) {
         log.warn(
@@ -94,7 +98,7 @@ public class StatusResolverJob {
     return tx.execute(st -> {
       List<Due> rows =
           jdbc.query(
-              "SELECT a.id, a.payment_id, a.gateway, a.check_count, p.state,"
+              "SELECT a.id, a.payment_id, a.gateway, a.check_count, a.traceparent, p.state,"
                   + " (extract(epoch FROM (now() - a.created_at)) * 1000)::bigint AS age_ms,"
                   + " (p.resolve_deadline IS NOT NULL AND p.resolve_deadline <= now()) AS past"
                   + " FROM payment_attempts a JOIN payments p ON p.id = a.payment_id"
@@ -109,7 +113,8 @@ public class StatusResolverJob {
                       rs.getInt("check_count"),
                       rs.getLong("age_ms"),
                       rs.getBoolean("past"),
-                      "needs_review".equals(rs.getString("state"))),
+                      "needs_review".equals(rs.getString("state")),
+                      rs.getString("traceparent")),
               config.batchSize());
       for (Due d : rows) {
         jdbc.update(

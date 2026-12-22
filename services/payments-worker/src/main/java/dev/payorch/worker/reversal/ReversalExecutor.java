@@ -7,6 +7,8 @@ import dev.payorch.engine.OutboxWriter;
 import dev.payorch.gateway.GatewayClient;
 import dev.payorch.gateway.ReversalCommand;
 import dev.payorch.gateway.ReversalResult;
+import dev.payorch.observability.LogContext;
+import dev.payorch.observability.TraceSpan;
 import java.util.List;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
@@ -31,7 +33,8 @@ public class ReversalExecutor {
       String gateway,
       String kind,
       long amountMinor,
-      int tries) {}
+      int tries,
+      String traceparent) {}
 
   private final JdbcTemplate jdbc;
   private final TransactionTemplate tx;
@@ -56,7 +59,9 @@ public class ReversalExecutor {
   public int runOnce() {
     List<Due> due = claim();
     for (Due d : due) {
-      try {
+      try (TraceSpan span =
+              TraceSpan.resume(d.traceparent(), "charge reversal").tag("gateway", d.gateway());
+          LogContext ignored = LogContext.forAttempt(d.paymentId(), d.attemptId())) {
         execute(d);
       } catch (RuntimeException e) {
         log.warn("reversal {} failed unexpectedly; the claim lease will retry it", d.id(), e);
@@ -69,7 +74,9 @@ public class ReversalExecutor {
     return tx.execute(st -> {
       List<Due> rows =
           jdbc.query(
-              "SELECT id, payment_id, attempt_id, gateway, kind, amount_minor, tries FROM reversals"
+              "SELECT id, payment_id, attempt_id, gateway, kind, amount_minor, tries,"
+                  + " (SELECT traceparent FROM payment_attempts a WHERE a.id = attempt_id) AS traceparent"
+                  + " FROM reversals"
                   + " WHERE state = 'pending' AND next_try_at <= now()"
                   + " ORDER BY next_try_at LIMIT ? FOR UPDATE SKIP LOCKED",
               (rs, i) ->
@@ -80,7 +87,8 @@ public class ReversalExecutor {
                       rs.getString("gateway"),
                       rs.getString("kind"),
                       rs.getLong("amount_minor"),
-                      rs.getInt("tries") + 1),
+                      rs.getInt("tries") + 1,
+                      rs.getString("traceparent")),
               config.batchSize());
       for (Due d : rows) {
         jdbc.update(

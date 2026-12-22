@@ -8,6 +8,7 @@ import dev.payorch.core.PaymentMethod;
 import dev.payorch.core.PaymentState;
 import dev.payorch.core.StateMachine;
 import dev.payorch.core.UuidV7Generator;
+import dev.payorch.observability.TraceSpan;
 import dev.payorch.routing.RoutingDecision;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,8 +65,8 @@ public class PaymentRepository {
   public void insertPayment(UUID id, UUID merchantId, NewPayment r) {
     jdbc.update(
         "INSERT INTO payments (id, merchant_id, amount_minor, currency, method, instrument,"
-            + " customer_ref, metadata, state, created_at, updated_at)"
-            + " VALUES (?,?,?,?,?,?,?,?::jsonb,'created', now(), now())",
+            + " customer_ref, metadata, traceparent, state, created_at, updated_at)"
+            + " VALUES (?,?,?,?,?,?,?,?::jsonb,?,'created', now(), now())",
         id,
         merchantId,
         r.amountMinor(),
@@ -73,7 +74,8 @@ public class PaymentRepository {
         r.method(),
         r.instrument(),
         r.customerRef(),
-        json(r.metadata() == null ? Map.of() : r.metadata()));
+        json(r.metadata() == null ? Map.of() : r.metadata()),
+        TraceSpan.currentTraceparent());
   }
 
   private static String json(Object o) {
@@ -164,12 +166,13 @@ public class PaymentRepository {
     UUID attemptId = UuidV7Generator.generate();
     int no = attempts(routing.id()).size() + 1;
     jdbc.update(
-        "INSERT INTO payment_attempts (id, payment_id, gateway, attempt_no, state, created_at, updated_at)"
-            + " VALUES (?,?,?,?,'pending', now(), now())",
+        "INSERT INTO payment_attempts (id, payment_id, gateway, attempt_no, state, traceparent, created_at, updated_at)"
+            + " VALUES (?,?,?,?,'pending',?, now(), now())",
         attemptId,
         routing.id(),
         decision.chosen(),
-        no);
+        no,
+        TraceSpan.currentTraceparent());
     jdbc.update(
         "INSERT INTO routing_decisions (attempt_id, strategy, gateway, reason, exploration,"
             + " stats_available, candidates, created_at) VALUES (?,?,?,?,?,?,?::jsonb, now())",

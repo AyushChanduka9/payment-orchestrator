@@ -7,13 +7,17 @@ endif
 # corepack ships with Node, so nobody needs a global pnpm install.
 PNPM ?= corepack pnpm
 
-.PHONY: up down test test-java test-ts fmt logs ps clean bench deploy up-cloud sim-run sim-hash sim-drive
+.PHONY: up up-observability down test test-java test-ts fmt logs ps clean bench deploy up-cloud sim-run sim-hash sim-drive
 
 up: ## Build and start the whole local stack; returns when every service is healthy
 	docker compose up -d --build --wait
 
+up-observability: export TRACES_EXPORTER = otlp
+up-observability: ## Like `up`, plus Prometheus, Tempo and Grafana (http://localhost:3001)
+	docker compose --profile observability up -d --build --wait
+
 down: ## Stop the local stack and delete its data volume
-	docker compose down -v
+	docker compose --profile observability down -v
 
 logs: ## Follow logs of all services
 	docker compose logs -f

@@ -9,6 +9,8 @@ import dev.payorch.engine.ApplyResult;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.OutcomeReport;
 import dev.payorch.engine.PaymentDriver;
+import dev.payorch.observability.LogContext;
+import dev.payorch.observability.TraceSpan;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.MessageDigest;
@@ -63,7 +65,11 @@ public class WebhookService {
     this.budgetMs = budgetMs;
   }
 
-  private record Processed(String result, UUID paymentId, PaymentState state) {}
+  private record Processed(String result, UUID paymentId, PaymentState state, String traceparent) {
+    Processed(String result, UUID paymentId, PaymentState state) {
+      this(result, paymentId, state, null);
+    }
+  }
 
   /** Returns the result label, or throws ApiException for 401/404/400. */
   public String handle(String gateway, byte[] raw, String signatureHeader) {
@@ -104,7 +110,7 @@ public class WebhookService {
     // If the event sent a payment back to routing, someone has to keep driving it. (Phase 4 moves
     // this to a worker; in Phase 3 the only possible next step is "nothing left to try".)
     if (done.state() == PaymentState.ROUTING && done.paymentId() != null) {
-      try {
+      try (TraceSpan span = TraceSpan.resume(done.traceparent(), "continue after webhook")) {
         driver.drive(done.paymentId(), budgetMs);
       } catch (RuntimeException e) {
         log.warn("could not continue payment {} after webhook", done.paymentId(), e);
@@ -133,7 +139,7 @@ public class WebhookService {
 
     List<Map<String, Object>> rows =
         jdbc.queryForList(
-            "SELECT a.gateway, p.id AS payment_id, p.amount_minor, p.currency"
+            "SELECT a.gateway, a.traceparent, p.id AS payment_id, p.amount_minor, p.currency"
                 + " FROM payment_attempts a JOIN payments p ON p.id = a.payment_id WHERE a.id = ?",
             attemptId);
     if (rows.isEmpty() || !gateway.equals(rows.get(0).get("gateway"))) {
@@ -151,15 +157,20 @@ public class WebhookService {
       return new Processed("amount_mismatch", paymentId, null);
     }
 
-    ApplyResult r =
-        applier.applyAttemptOutcome(
-            attemptId,
-            new OutcomeReport(
-                outcome,
-                text(data, "gateway_ref"),
-                data.hasNonNull("fee_minor") ? data.get("fee_minor").asLong() : null,
-                text(data, "code"),
-                "webhook"));
+    OutcomeReport report =
+        new OutcomeReport(
+            outcome,
+            text(data, "gateway_ref"),
+            data.hasNonNull("fee_minor") ? data.get("fee_minor").asLong() : null,
+            text(data, "code"),
+            "webhook");
+    String traceparent = (String) row.get("traceparent");
+    ApplyResult r;
+    try (TraceSpan span = TraceSpan.resume(traceparent, "webhook applied").tag("event_type", type);
+        LogContext ignored = LogContext.forAttempt(paymentId, attemptId)) {
+      r = applier.applyAttemptOutcome(attemptId, report);
+      span.tag("result", r.kind().name().toLowerCase(java.util.Locale.ROOT));
+    }
     String label =
         switch (r.kind()) {
           case APPLIED -> "applied";
@@ -168,7 +179,7 @@ public class WebhookService {
           case LATE_SUCCESS -> "late_success";
           case UNKNOWN_ATTEMPT -> "unknown_attempt";
         };
-    return new Processed(label, paymentId, r.paymentState());
+    return new Processed(label, paymentId, r.paymentState(), traceparent);
   }
 
   static boolean validSignature(String secret, byte[] raw, String header) {

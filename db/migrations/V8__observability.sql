@@ -5,5 +5,6 @@ UPDATE payment_attempts SET unknown_at = updated_at WHERE state = 'unknown';
 
 -- W3C trace context of the request that caused the row, so work done later by another process can
 -- link back to it. Null when tracing is off.
+ALTER TABLE payments ADD COLUMN traceparent text;
 ALTER TABLE payment_attempts ADD COLUMN traceparent text;
 ALTER TABLE outbox_events ADD COLUMN traceparent text;

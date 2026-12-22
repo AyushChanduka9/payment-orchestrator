@@ -1,5 +1,6 @@
 package dev.payorch.engine;
 
+import dev.payorch.observability.TraceSpan;
 import dev.payorch.routing.AdaptiveRouter;
 import dev.payorch.routing.BreakerConfig;
 import dev.payorch.routing.BreakerGatewayHealth;
@@ -90,7 +91,7 @@ public class RoutingConfiguration {
             health,
             stats,
             new Random(),
-            Thread::startVirtualThread),
+            read -> Thread.startVirtualThread(TraceSpan.carry(read))),
         registry);
   }
 }

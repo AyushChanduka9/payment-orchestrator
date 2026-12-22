@@ -1,5 +1,6 @@
 package dev.payorch.worker;
 
+import dev.payorch.observability.TraceSpan;
 import dev.payorch.worker.resolver.StatusResolverJob;
 import dev.payorch.worker.reversal.RefundExecutor;
 import dev.payorch.worker.reversal.ReversalExecutor;
@@ -52,7 +53,7 @@ class JobScheduler {
 
   private void run(String name, java.util.function.IntSupplier job) {
     try {
-      job.getAsInt();
+      TraceSpan.unrecorded(job::getAsInt);
     } catch (RuntimeException e) {
       log.warn("{} tick failed; will retry on the next tick", name, e);
     }
