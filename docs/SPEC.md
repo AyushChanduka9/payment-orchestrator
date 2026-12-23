@@ -476,7 +476,7 @@ The system deploys to AWS with Terraform, is built and released by GitHub Action
 
 ## Build phases
 
-Build in eleven phases, in order. Each phase ends with working, tested code and a short explainer in `docs/learn/`. Do not start a phase until the previous one meets its exit check.
+Build in twelve phases, in order. Each phase ends with working, tested code and a short explainer in `docs/learn/`. Do not start a phase until the previous one meets its exit check.
 
 1. **Foundations.** Monorepo, docker compose (Postgres, Redis, services), CI with lint, type-check and tests, migrations, health endpoints, logging and tracing setup.
    - Exit: `make up` and `make test` work from a fresh clone.
@@ -500,6 +500,8 @@ Build in eleven phases, in order. Each phase ends with working, tested code and 
     - Exit: deploy from scratch, run a scenario in the cloud, tear down with `make down-cloud`.
 11. **Checkout and landing page.** Test cards in the simulator, a shop checkout that shows what the engine and the gateways did, a public-style landing page. Plan: `docs/plans/phase-11.md`.
     - Exit: every test card ends as promised on the real stack (`scripts/e2e-checkout.py`), with at most one charge kept.
+12. **Trust-aware failover**. Learn how often and how late each gateway turns a "no" into a charge, and wait accordingly before failing over. Plan: `docs/plans/phase-12.md`.
+    - Exit: the learned wait is compared with no wait and with fixed waits on the real stack, and the result is in `docs/RESULTS.md` whether it wins or not.
 
 ## Acceptance criteria and metrics to report
 
