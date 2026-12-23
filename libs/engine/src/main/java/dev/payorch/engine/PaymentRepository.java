@@ -166,6 +166,11 @@ public class PaymentRepository {
    * routing -> attempt_pending. One transaction, so no attempt exists without its explanation.
    */
   public UUID startAttempt(PaymentRow routing, RoutingDecision decision) {
+    // First, because it shows whether somebody else was faster. Counting the attempts of a payment
+    // that has moved on would give a number that the database rightly refuses.
+    if (!transition(routing, PaymentEvent.GATEWAY_CHOSEN, null)) {
+      throw new LostRace(routing.id());
+    }
     UUID attemptId = UuidV7Generator.generate();
     int no = attempts(routing.id()).size() + 1;
     jdbc.update(
@@ -186,9 +191,6 @@ public class PaymentRepository {
         decision.exploration(),
         decision.statsAvailable(),
         json(decision.candidates()));
-    if (!transition(routing, PaymentEvent.GATEWAY_CHOSEN, null)) {
-      throw new LostRace(routing.id());
-    }
     return attemptId;
   }
 
