@@ -9,7 +9,7 @@
 | What we saw | Meaning | Action |
 | --- | --- | --- |
 | Gateway says declined (insufficient funds, bad card) | The customer was not charged, and another gateway would decline too | Stop. Tell the merchant it failed. |
-| Gateway says "try elsewhere" (rate limit, soft error) | Definitely not charged | Fail over to the next gateway at once |
+| Gateway says "try elsewhere" (rate limit, soft error) | Not charged, as far as it knows ([learn/12](12-trust.md)) | Fail over to the next gateway, at once or after a wait |
 | Timeout, connection reset, 5xx | **Unknown** | Do not fail over. Ask the gateway what happened. |
 | Status API says `succeeded` | Charged | Capture. No failover. |
 | Status API says `not_found` (explicitly, and the attempt is 5 s old) | Never charged | Now we may fail over |

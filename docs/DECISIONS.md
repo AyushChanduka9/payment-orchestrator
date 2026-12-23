@@ -448,3 +448,40 @@ Entries marked **Pending SPEC update** were agreed in conversation; `SPEC.md` is
 - It also shows the goals that were missed. Without them, the good numbers would be harder to believe.
 - The picture is SVG computed from box coordinates, without a 3D library or image files. It stops for people who asked their system for less motion, and everybody can pause it.
 - The operator screens moved from `/` to `/live`.
+
+## Phase 12: Trust-aware failover
+
+### D-079: How long must a gateway's "not charged" stand?
+- **Problem:** we fail over when a gateway says "not charged". Some gateways charge later anyway (in India this is known as late authorisation). Then the customer has paid twice until we notice and reverse it.
+- **Options:** believe it at once (what we did until now), the same fixed wait for everybody, or a wait per gateway, learned from what that gateway did after its earlier refusals.
+- **Choice:** learned. After a "no" the engine asks again at 0, 2, 5, 10, 20 and 30 s, and later at 1, 3 and 10 minutes. For each possible wait it counts the refusals that became a charge after it, and takes the shortest wait that is safe enough.
+- **"Safe enough" is an upper bound, not an average.** No charge in 20 refusals does not mean "never": the true share can still be 14%. We use the 95% Clopper-Pearson bound and compare it with a limit, by default 1 double charge in 200 failovers. That takes 598 clean refusals.
+- **Too little evidence means the longest wait.** A gateway has to earn a short one.
+- **If even 30 s is not safe enough, we fail over after 30 s and say so.** Never failing over would lose more sales; a double charge is still found and reversed.
+- **Tradeoff:** customers wait, up to 30 s after a refusal. What that costs in lost customers is not measured.
+
+### D-080: Waiting is not a new state
+- While we doubt a "no", the attempt stays `unknown` and the payment `resolving`, as after a timeout. One active attempt per payment, the deadline, the webhook path and crash recovery therefore work without a change.
+- **A second "no" does not shorten the wait**, and a webhook never ends it. Only a fresh answer to our own question, asked after the wait, allows failover. A webhook can be an old message that arrives late.
+- If the charge appears during the wait, it is simply captured: no second gateway and no reversal.
+- **The trial run found a bug that all tests had missed.** A round of status checks took as long as its slowest check, and a check that fails over includes a whole charge at the next gateway. With many refusals, a "5 second" wait took 23 s (median). Now rounds overlap, limited to eight. That is safe because each round claims its own rows, exactly as two worker processes do.
+
+### D-081: Keep asking after the failover
+- A row in `gateway_refusals` follows every refusal up to ten minutes. If the gateway charges after we moved on, the normal reversal starts.
+- This helps even without learning: until now, a late charge whose webhook got lost was found only by reconciliation, a day later.
+- **Bad news counts at once, good news only after the last question.** A refusal is "kept" when the follow-up has ended.
+- **A gateway can change.** If charges among its last 200 refusals are far more frequent than before (probability under 1 in 1,000 by chance, and at least 3), the older evidence is dropped and it starts from the longest wait again. Evidence older than 7 days does not count.
+- **What the promise does not cover:** the bound is checked again and again while evidence arrives, and each look is another chance to be wrong. In a simulation with a gateway just above the limit, 100 looks accepted it at least once in 18.7% of the cases, against 5% for a single look. A stricter method for repeated looks exists (confidence sequences); it needs more refusals.
+
+### D-082: Is this new?
+I looked for it in documentation, papers and patents (13 searches, December 2026). **I did not find it publicly. That is not proof that nobody does it**; payment companies do not publish everything.
+
+| What exists | How it differs |
+| --- | --- |
+| [Hyperswitch](https://docs.hyperswitch.io/) routes by each gateway's success rate | Learns where to send a payment, not when a refusal is final |
+| [Razorpay](https://razorpay.com/docs/payments/payments/late-authorisation/handle/) documents late authorisation and lets a merchant capture or refund it | Repairs it afterwards, inside one gateway |
+| [Razorpay's routing paper](https://arxiv.org/abs/2111.00783) predicts the success of each terminal from live results | Again where, not when |
+| [Patent US20170213204A1](https://patents.google.com/patent/US20170213204A1/en) learns which gateway to switch to | Counts a missing answer as a failure, which is the case this project refuses to guess about |
+| Guides on failover ([example](https://orchestrasolutions.com/payments-failover-routing/)) say: ask for the status before you try another gateway | We do that too. It does not help if the status itself changes later |
+
+**The ideas behind it are old, and borrowed:** failure detectors that learn each server's timing ([phi accrual](https://pekko.apache.org/docs/pekko/1.0/typed/failure-detector.html)), and "no sale yet is not no sale" from advertising ([delayed conversions](https://proceedings.mlr.press/r15/vernade17a.html)). What I have not seen is their use to decide when a payment may move on.

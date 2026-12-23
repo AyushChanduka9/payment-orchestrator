@@ -45,6 +45,7 @@ created -> routing -> attempt_pending --+-- succeeded -----------> captured -> r
 1. **Accept.** One transaction stores the idempotency key and the payment. A repeat finds the key and gets the first answer.
 2. **Route.** Read each gateway's recent results for this kind of payment, draw a plausible success rate for each (Thompson sampling), take the best, store why.
 3. **Charge.** Commit the attempt first, then call the gateway with the attempt's id as its idempotency key. No transaction is open during the call.
+   A clear "not charged" may have to stand for a while first, depending on that gateway's record ([learn/12](learn/12-trust.md)).
 4. **Apply the outcome.** HTTP answer, webhook, status check and settlement file all go through one method, which locks the payment, decides, and writes state, ledger and event in one transaction.
 5. **No answer?** The attempt is `unknown` and the worker asks the gateway until it knows. Until then there is no second attempt.
 

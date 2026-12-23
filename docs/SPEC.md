@@ -151,6 +151,8 @@ The `resolving` state is the core safety rule: an unknown outcome is investigate
 | `settlement_files` | gateway, date, SHA-256, content as received | unique (gateway, date, checksum) |
 | `recon_runs` | gateway, date, file, checked-through time, open exceptions | one row per run |
 | `recon_exceptions` | gateway, settlement date, attempt id, exception type, subject, details, first and last seen, resolved at | one row per difference found, however often the job runs |
+| `gateway_refusals` | attempt id, kind of "no", wait and its reason, the evidence used, next question, how it ended | one row per refused attempt; either stayed "no" or charged after all, never both |
+| `gateway_evidence_since` | gateway, kind, time | one row per gateway and kind; older refusals no longer count |
 | `routing_settings` | strategy chosen by an operator | at most one row; none means the configured default |
 
 ## Public API contracts
@@ -265,11 +267,19 @@ Settled in Phase 4 (D-032): the first capture stands, because the merchant was a
 | Failure class | Examples | Action |
 | --- | --- | --- |
 | Hard decline | insufficient funds, invalid card, risk block | Stop. Return failed to the merchant. Never fail over. |
-| Soft, definite | gateway rejects with a retryable code, rate limit | Fail over to the next candidate immediately |
+| Soft, definite | gateway rejects with a retryable code, rate limit | Fail over to the next candidate immediately, or after the failover wait if one is set |
 | Unknown | timeout, connection reset, 5xx | Resolve first; fail over only if confirmed not charged |
 | Config error | unsupported method, bad credentials | Mark gateway ineligible, alert, fail over |
 
 Limits: at most 3 attempts per payment, and a total time budget per payment. The budget bounds when a new attempt may START (D-036); each gateway call keeps its own fixed timeout. A payment that stops moving (its process died, or the budget ran out) is continued by the worker's sweeper (D-037).
+
+**Failover wait** (D-079 to D-081). A gateway can say "not charged" and charge later. `FAILOVER_WAIT` decides how long its "no" must stand:
+
+- `off`: believe it at once.
+- `fixed`: wait `FAILOVER_FIXED_WAIT` seconds, the same for every gateway.
+- `learned`: the shortest of 0, 2, 5, 10, 20 and 30 s for which the 95% upper bound of "charged after that" is within the risk limit, from this gateway's own refusals of the last 7 days. Too little evidence, or no safe wait: 30 s. The limit is 1 in 200 failovers, or `merchants.failover_risk_limit`.
+
+During the wait the attempt stays `unknown`, so nothing else is tried. A charge that appears is captured. After the wait, only a fresh "not charged" in answer to our own question allows failover. With `fixed` and `learned`, the gateway is also asked after the failover (`FAILOVER_FOLLOW_UP`, by default at 60, 180 and 600 s), so that a late charge is reversed even if its webhook is lost. Hard declines and configuration errors never wait. The 5-second rule for `not_found` still applies.
 
 ### Circuit breakers
 
@@ -297,6 +307,7 @@ Outbox event types written with the state change: `payment.created`, `payment.ca
 - The ledger balances: total debits equal total credits.
 - Every captured attempt has matching ledger entries.
 - A refund total never exceeds the captured amount.
+- With a failover wait, no payment moves on before the refusal was believed.
 - No attempt stays `unknown` past its deadline without moving to `needs_review`.
 
 ## Gateway simulator
@@ -335,9 +346,10 @@ Scenarios are versioned files in `bench/scenarios/`, each a timeline of config c
 - **flapping:** one gateway alternates between healthy and failing.
 - **bank outage:** one bank fails on UPI across every gateway (no gateway can fix it; routing must not thrash).
 - **ghost storm:** a high ghost-success rate on one gateway, to stress double-charge detection.
+- **change of mind:** gateways that say "no" and charge later: one never, one often and soon, one rarely and late; the honest one changes halfway.
 - **cost tradeoff:** a cheaper gateway that is slightly less reliable, to test the cost-aware strategy.
 
-`POST /sim/scenarios/{name}/start` runs a scenario; the simulator exposes its ground truth (what really happened to every charge) for the invariant checker and the benchmark reports. `POST /sim/drive/{name}/start` runs a scenario and also sends its payments to the engine, one run at a time; the dashboard uses it (D-059). `live-demo` is a seventh, three-minute scenario for showing a degradation live; the six above are the ones for tests and benchmarks.
+`POST /sim/scenarios/{name}/start` runs a scenario; the simulator exposes its ground truth (what really happened to every charge) for the invariant checker and the benchmark reports. `POST /sim/drive/{name}/start` runs a scenario and also sends its payments to the engine, one run at a time; the dashboard uses it (D-059). `live-demo` is an extra, three-minute scenario for showing a degradation live; the ones above are the ones for tests and benchmarks.
 
 ### Test cards
 
@@ -400,6 +412,7 @@ OpenTelemetry spans for the API request, routing decision, each gateway call, st
 - **Gateway health:** live success rate and latency per gateway and method, with breaker states.
 - **Routing share over time:** how traffic shifts when a gateway degrades. This is the demo screen.
 - **Payment explorer:** search a payment, see its attempt timeline, the routing decision with scores, webhooks received and ledger lines.
+- **Can a gateway's "no" be trusted?** On the health screen: refusals, charges after all and the resulting wait per gateway; the payment page says why a payment waited.
 - **Exceptions:** `needs_review` payments, double-charge detections and reconciliation exceptions.
 - **Scenario control:** start a simulator scenario and watch the system react.
 - **Checkout** (`/checkout`, D-077): a pretend shop. The visitor picks a test card, pays, and sees the engine's steps next to what the gateways really did.

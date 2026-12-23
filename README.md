@@ -12,7 +12,7 @@ A merchant sends one payment request; the engine routes it to the gateway most l
 
 **Built with:** Java 21, Spring Boot 3, PostgreSQL, Redis, TypeScript, Next.js, Terraform, AWS (ECS Fargate, RDS, SQS), Prometheus, OpenTelemetry, Testcontainers, k6.
 
-**Status:** all eleven phases are built. The AWS stack passes every check that is possible without an account; it has not been deployed yet.
+**Status:** all twelve phases are built. The AWS stack passes every check that is possible without an account; it has not been deployed yet.
 
 ## Prerequisites
 
@@ -32,6 +32,7 @@ make invariants  # check every correctness rule on the running stack, also again
 make bench     # every number in docs/RESULTS.md, about 3 hours
 make infra-check  # check the Terraform code; needs no AWS account
 make up-cloud / make down-cloud  # create / destroy the AWS stack; costs money, see docs/DEPLOY.md
+python bench/failover-wait.py  # how long should a gateway's "no" stand? about 2.5 hours
 make chaos     # kill processes, lose answers, restart Redis: seven tests on a throwaway stack
 make fmt       # auto-format Java and TypeScript
 make sim-hash  # run a simulator scenario headless; run twice to see identical hashes (see simulator/README.md)
