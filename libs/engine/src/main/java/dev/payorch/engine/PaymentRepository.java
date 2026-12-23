@@ -10,6 +10,9 @@ import dev.payorch.core.StateMachine;
 import dev.payorch.core.UuidV7Generator;
 import dev.payorch.observability.TraceSpan;
 import dev.payorch.routing.RoutingDecision;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -193,8 +196,11 @@ public class PaymentRepository {
   public List<Map<String, Object>> decisions(UUID paymentId) {
     return jdbc.query(
         "SELECT a.id, a.attempt_no, a.state, a.unknown_at, d.strategy, d.gateway, d.reason, d.exploration,"
-            + " d.stats_available, d.candidates, d.created_at"
+            + " d.stats_available, d.candidates, d.created_at, r.kind, r.said_no_at, r.wait_seconds,"
+            + " r.wait_reason, r.seen_refusals, r.seen_missed, r.risk_bound, r.risk_limit,"
+            + " r.believed_at, r.charged_at"
             + " FROM routing_decisions d JOIN payment_attempts a ON a.id = d.attempt_id"
+            + " LEFT JOIN gateway_refusals r ON r.attempt_id = a.id"
             + " WHERE a.payment_id = ? ORDER BY a.attempt_no",
         (rs, i) -> {
           Map<String, Object> m = new LinkedHashMap<>();
@@ -213,9 +219,28 @@ public class PaymentRepository {
             throw new IllegalStateException(e);
           }
           m.put("decided_at", rs.getTimestamp("created_at").toInstant().toString());
+          m.put("refusal", refusal(rs));
           return m;
         },
         paymentId);
+  }
+
+  /** What the gateway's "not charged" was worth to us, or null if it never said that. */
+  private static Map<String, Object> refusal(ResultSet rs) throws SQLException {
+    if (rs.getString("kind") == null) return null;
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("kind", rs.getString("kind"));
+    m.put("said_no_at", rs.getTimestamp("said_no_at").toInstant().toString());
+    m.put("wait_seconds", rs.getInt("wait_seconds"));
+    m.put("wait_reason", rs.getString("wait_reason"));
+    m.put("seen_refusals", rs.getLong("seen_refusals"));
+    m.put("seen_missed", rs.getLong("seen_missed"));
+    m.put("risk_bound", rs.getDouble("risk_bound"));
+    m.put("risk_limit", rs.getDouble("risk_limit"));
+    Timestamp believed = rs.getTimestamp("believed_at");
+    m.put("believed_at", believed == null ? null : believed.toInstant().toString());
+    m.put("taken_back", rs.getTimestamp("charged_at") != null);
+    return m;
   }
 
   /** The JSON-ready view of a payment and its attempt timeline. */

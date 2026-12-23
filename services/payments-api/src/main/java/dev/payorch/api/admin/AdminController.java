@@ -8,6 +8,7 @@ import dev.payorch.api.admin.RoutingAdmin.GatewayChange;
 import dev.payorch.api.web.ApiException;
 import dev.payorch.core.PaymentMethod;
 import dev.payorch.core.PaymentState;
+import dev.payorch.engine.RefusalBook;
 import dev.payorch.routing.RoutingStrategy;
 import java.util.List;
 import java.util.Map;
@@ -35,8 +36,10 @@ public class AdminController {
 
   private final RoutingAdmin routing;
   private final PaymentExplorer explorer;
+  private final RefusalBook refusals;
 
-  public AdminController(RoutingAdmin routing, PaymentExplorer explorer) {
+  public AdminController(RoutingAdmin routing, PaymentExplorer explorer, RefusalBook refusals) {
+    this.refusals = refusals;
     this.routing = routing;
     this.explorer = explorer;
   }
@@ -44,6 +47,20 @@ public class AdminController {
   @GetMapping("/v1/routing/stats")
   Map<String, Object> stats() {
     return routing.stats();
+  }
+
+  /** How far each gateway's "not charged" can be trusted, learned from what it did afterwards. */
+  @GetMapping("/v1/routing/refusals")
+  Map<String, Object> refusals() {
+    return Map.of(
+        "mode",
+        refusals.config().mode().name().toLowerCase(java.util.Locale.ROOT),
+        "fixed_wait_seconds",
+        refusals.config().fixedWait(),
+        "risk_limit",
+        refusals.config().riskLimit(),
+        "gateways",
+        refusals.evidenceView());
   }
 
   @PutMapping("/v1/routing/strategy")

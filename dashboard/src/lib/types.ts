@@ -59,6 +59,38 @@ export interface Candidate {
   score: number | null;
 }
 
+/** A gateway said "not charged": how long that had to stand, and why. */
+export interface Refusal {
+  kind: string;
+  said_no_at: string;
+  wait_seconds: number;
+  wait_reason: string;
+  seen_refusals: number;
+  seen_missed: number;
+  risk_bound: number;
+  risk_limit: number;
+  /** Null while we still wait. */
+  believed_at: string | null;
+  /** It charged after all. */
+  taken_back: boolean;
+}
+
+export interface Trust {
+  mode: string;
+  fixed_wait_seconds: number;
+  risk_limit: number;
+  gateways: {
+    gateway: Gateway;
+    kind: string;
+    refusals: number;
+    taken_back: number;
+    learned_wait_seconds: number;
+    reason: string;
+    missed_after_wait: number;
+    risk_bound: number;
+  }[];
+}
+
 export interface Story {
   payment: {
     id: string;
@@ -90,6 +122,7 @@ export interface Story {
     stats_available: boolean;
     candidates: Candidate[];
     decided_at: string;
+    refusal: Refusal | null;
   }[];
   timeline: { event: string; at: string }[];
   webhooks: { gateway: string; event_type: string; result: string | null; received_at: string }[];

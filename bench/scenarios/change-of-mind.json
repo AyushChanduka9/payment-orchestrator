@@ -1,9 +1,9 @@
 {
   "name": "change-of-mind",
   "version": 1,
-  "description": "Many refusals. Alpha never takes one back, beta often does within seconds, gamma rarely but late. From 420s alpha does it too.",
+  "description": "Many refusals. Alpha never takes one back, beta often does within seconds, gamma rarely but late. From 800s alpha does it too.",
   "seed": 42,
-  "durationSec": 720,
+  "durationSec": 1200,
   "gateways": {
     "alpha": {
       "methods": {
@@ -146,7 +146,7 @@
   },
   "timeline": [
     {
-      "atSec": 420,
+      "atSec": 800,
       "gateway": "alpha",
       "patch": {
         "methods": {

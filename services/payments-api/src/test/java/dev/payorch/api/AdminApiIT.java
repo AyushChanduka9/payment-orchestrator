@@ -345,4 +345,28 @@ class AdminApiIT {
         .doesNotContain(subject + "-closed");
     JDBC.update("update payments set state = 'captured' where id = ?::uuid", id);
   }
+
+  @Test
+  void showsHowFarEachGatewaysNoCanBeTrusted_andWhatOnePaymentWaitedFor() throws Exception {
+    String id = pay().get("id").asText();
+    String attempt =
+        JDBC.queryForObject(
+            "select id::text from payment_attempts where payment_id = ?::uuid", String.class, id);
+    JDBC.update(
+        "insert into gateway_refusals (attempt_id,gateway,kind,said_no_at,wait_seconds,wait_reason,"
+            + "seen_refusals,seen_missed,risk_bound,risk_limit,charged_at,charged_question)"
+            + " select id,gateway,'refused',now(),30,'too_little_evidence',0,0,1,0.005,now(),5"
+            + " from payment_attempts where id = ?::uuid",
+        attempt);
+    JsonNode trust = get("/v1/routing/refusals");
+    assertThat(trust.get("mode").asText()).isEqualTo("off");
+    JsonNode g = trust.get("gateways").get(0);
+    assertThat(g.get("taken_back").asInt()).isEqualTo(1);
+    assertThat(g.get("learned_wait_seconds").asInt()).isEqualTo(30);
+
+    JsonNode refusal = get("/internal/payments/" + id).get("decisions").get(0).get("refusal");
+    assertThat(refusal.get("wait_seconds").asInt()).isEqualTo(30);
+    assertThat(refusal.get("taken_back").asBoolean()).isTrue();
+    JDBC.update("delete from gateway_refusals");
+  }
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ChangeButton } from '@/components/change-button';
 import { GatewayChart } from '@/components/gateway-chart';
+import { TrustCard } from '@/components/trust-card';
 import { Card, GatewayName, Problem, Status, Table } from '@/components/ui';
 import { percent, words } from '@/lib/format';
 import type { RoutingStats } from '@/lib/types';
@@ -71,6 +72,7 @@ export default function Health(): ReactNode {
           }))}
         />
       </Card>
+      <TrustCard />
       {from !== null && (
         <GatewayChart
           title="Response time, 95th percentile"

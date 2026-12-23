@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { money, percent, time, words } from '@/lib/format';
 import { traceUrl } from '@/lib/trace';
+import { whyWait } from '@/lib/trust';
 import type { Candidate, Story } from '@/lib/types';
 import { usePoll } from '@/lib/use-poll';
 import { Card, GatewayName, Problem, Status, Table } from './ui';
@@ -87,6 +88,12 @@ export function PaymentStory({ id, grafana }: { id: string; grafana: string | nu
                 <span className="muted"> Gateway reference {attempt.gateway_ref}</span>
               )}
             </p>
+            {d.refusal !== null && (
+              <p>
+                {`The gateway said "not charged" at ${time(d.refusal.said_no_at, true)}. ${whyWait(d.refusal)}`}
+                {d.refusal.taken_back && ' It charged after all.'}
+              </p>
+            )}
             {!d.stats_available && (
               <p className="problem">Live statistics were unavailable; fixed priority was used.</p>
             )}

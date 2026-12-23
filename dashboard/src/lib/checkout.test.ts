@@ -30,6 +30,7 @@ function story(state: string, tries: Try[], reversal?: string): Story {
       stats_available: true,
       candidates: [],
       decided_at: at,
+      refusal: null,
     })),
     timeline: [],
     webhooks: [],
@@ -185,5 +186,26 @@ describe('the truth from the gateways', () => {
       tone: 'good',
       charges: 1,
     });
+  });
+
+  it('tells why a refusal is not believed yet', () => {
+    const waiting = story('resolving', [['alpha', 'unknown', true]]);
+    const [first] = waiting.decisions;
+    if (first === undefined) throw new Error('no decision');
+    first.refusal = {
+      kind: 'refused',
+      said_no_at: '2026-12-22T10:00:00Z',
+      wait_seconds: 30,
+      wait_reason: 'too_little_evidence',
+      seen_refusals: 12,
+      seen_missed: 0,
+      risk_bound: 0.22,
+      risk_limit: 0.005,
+      believed_at: null,
+      taken_back: false,
+    };
+    const step = steps(waiting)[1];
+    expect(step?.text).toBe('Alpha says no, but the engine waits before it believes that');
+    expect(step?.detail).toContain('only 12 earlier refusals');
   });
 });

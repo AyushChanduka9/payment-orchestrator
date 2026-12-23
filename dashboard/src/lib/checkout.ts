@@ -1,4 +1,5 @@
-import type { Story } from './types';
+import { whyWait } from './trust';
+import type { Refusal, Story } from './types';
 
 export type Tone = 'good' | 'warning' | 'critical' | 'neutral';
 
@@ -34,7 +35,14 @@ export function steps(story: Story): Step[] {
   for (const d of story.decisions) {
     const g = title(d.gateway);
     out.push({ tone: 'neutral', text: `The engine picks ${g}` });
-    if (d.attempt_was_unknown || d.attempt_state === 'unknown') {
+    const doubted = d.refusal != null && d.refusal.wait_seconds > 0;
+    if (doubted) {
+      out.push({
+        tone: 'warning',
+        text: `${g} says no, but the engine waits before it believes that`,
+        detail: whyWait(d.refusal as Refusal),
+      });
+    } else if (d.attempt_was_unknown || d.attempt_state === 'unknown') {
       out.push({
         tone: 'warning',
         text: `${g} gave no clear answer`,
