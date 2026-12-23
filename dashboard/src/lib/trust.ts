@@ -21,7 +21,7 @@ export function whyWait(r: Refusal): string {
         ? `${waited}: of ${n(r.seen_refusals)} earlier refusals, ${n(r.seen_missed)} became a charge.`
         : `${waited}: of ${n(r.seen_refusals)} earlier refusals, ${n(r.seen_missed)} became a charge later than that.`;
     case 'too_little_evidence':
-      return `${waited}: only ${n(r.seen_refusals)} earlier refusals are known, too few to promise ${oneIn(r.risk_limit)}.`;
+      return `${waited}: ${r.seen_refusals === 0 ? 'no' : `only ${n(r.seen_refusals)}`} earlier refusals are known, too few to promise ${oneIn(r.risk_limit)}.`;
     case 'too_risky':
       return `${waited}: ${n(r.seen_missed)} of ${n(r.seen_refusals)} earlier refusals became a charge even later.`;
     default:

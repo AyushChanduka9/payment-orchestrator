@@ -30,6 +30,9 @@ describe('trust in words', () => {
     expect(whyWait({ ...base, wait_reason: 'too_little_evidence', seen_refusals: 12 })).toContain(
       'only 12 earlier refusals are known, too few to promise 1 in 200',
     );
+    expect(whyWait({ ...base, wait_reason: 'too_little_evidence', seen_refusals: 0 })).toContain(
+      'no earlier refusals are known',
+    );
     expect(whyWait({ ...base, wait_reason: 'too_risky', seen_missed: 30 })).toContain(
       '30 of 1,200 earlier refusals became a charge even later',
     );

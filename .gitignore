@@ -24,3 +24,4 @@ next-env.d.ts
 .claude/settings.local.json
 .jqwik-database
 __pycache__/
+bench/results/phase12/smoke.json

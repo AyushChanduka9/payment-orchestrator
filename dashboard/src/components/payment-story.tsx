@@ -83,6 +83,7 @@ export function PaymentStory({ id, grafana }: { id: string; grafana: string | nu
               <Status value={d.attempt_state} />
               {attempt?.failure_code != null && ` (${words(attempt.failure_code)})`}
               {d.attempt_was_unknown &&
+                (d.refusal === null || d.refusal.wait_seconds === 0) &&
                 ' There was no clear answer at first, so nothing else was tried until this was confirmed.'}
               {attempt?.gateway_ref != null && (
                 <span className="muted"> Gateway reference {attempt.gateway_ref}</span>
