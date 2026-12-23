@@ -1,0 +1,339 @@
+{
+ "commit": "674c834+uncommitted",
+ "date": "2026-12-23T15:57Z",
+ "hardware": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 12 threads; Docker: 12 CPUs, 7.6 GB",
+ "command": "python bench/failover-wait.py --smoke",
+ "minutes": 5.7,
+ "runs": [
+  {
+   "policy": "wait-5",
+   "seed": 42,
+   "request_errors": 0,
+   "invariant_violations": 0,
+   "payments": 2338,
+   "success_rate": 0.99059,
+   "states": {
+    "captured": 2316,
+    "failed": 22
+   },
+   "seconds_to_capture_p95": 10.6,
+   "customers_charged_twice": 3,
+   "reversals": {
+    "double_charge done": "3"
+   },
+   "all": {
+    "refusals": 615,
+    "failovers": 572,
+    "double_charges": 3,
+    "double_charges_per_1000_failovers": 5.2,
+    "charged_during_the_wait": 21,
+    "wait_median": 5.1,
+    "wait_p95": 5.4
+   },
+   "per_gateway": {
+    "alpha": {
+     "refusals": 236,
+     "failovers": 236,
+     "double_charges": 0,
+     "double_charges_per_1000_failovers": 0.0,
+     "charged_during_the_wait": 0,
+     "wait_median": 5.1,
+     "wait_p95": 5.4
+    },
+    "beta": {
+     "refusals": 199,
+     "failovers": 172,
+     "double_charges": 0,
+     "double_charges_per_1000_failovers": 0.0,
+     "charged_during_the_wait": 21,
+     "wait_median": 5.2,
+     "wait_p95": 5.4
+    },
+    "gamma": {
+     "refusals": 180,
+     "failovers": 164,
+     "double_charges": 3,
+     "double_charges_per_1000_failovers": 18.3,
+     "charged_during_the_wait": 0,
+     "wait_median": 5.1,
+     "wait_p95": 5.4
+    }
+   },
+   "per_phase": {
+    "learning": {
+     "alpha": {
+      "refusals": 236,
+      "failovers": 236,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 0,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     },
+     "beta": {
+      "refusals": 199,
+      "failovers": 172,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 21,
+      "wait_median": 5.2,
+      "wait_p95": 5.4
+     },
+     "gamma": {
+      "refusals": 180,
+      "failovers": 164,
+      "double_charges": 3,
+      "double_charges_per_1000_failovers": 18.3,
+      "charged_during_the_wait": 0,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     }
+    },
+    "learned": {
+     "alpha": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     },
+     "beta": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     },
+     "gamma": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     }
+    },
+    "after_alpha_changed": {
+     "alpha": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     },
+     "beta": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     },
+     "gamma": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     }
+    }
+   }
+  },
+  {
+   "policy": "learned",
+   "seed": 42,
+   "request_errors": 0,
+   "invariant_violations": 0,
+   "payments": 2338,
+   "success_rate": 0.99059,
+   "states": {
+    "captured": 2316,
+    "failed": 22
+   },
+   "seconds_to_capture_p95": 35.6,
+   "customers_charged_twice": 0,
+   "reversals": {},
+   "all": {
+    "refusals": 615,
+    "failovers": 569,
+    "double_charges": 0,
+    "double_charges_per_1000_failovers": 0.0,
+    "charged_during_the_wait": 24,
+    "wait_median": 30.1,
+    "wait_p95": 30.4
+   },
+   "per_gateway": {
+    "alpha": {
+     "refusals": 236,
+     "failovers": 236,
+     "double_charges": 0,
+     "double_charges_per_1000_failovers": 0.0,
+     "charged_during_the_wait": 0,
+     "wait_median": 30.1,
+     "wait_p95": 30.4
+    },
+    "beta": {
+     "refusals": 199,
+     "failovers": 172,
+     "double_charges": 0,
+     "double_charges_per_1000_failovers": 0.0,
+     "charged_during_the_wait": 21,
+     "wait_median": 30.1,
+     "wait_p95": 30.5
+    },
+    "gamma": {
+     "refusals": 180,
+     "failovers": 161,
+     "double_charges": 0,
+     "double_charges_per_1000_failovers": 0.0,
+     "charged_during_the_wait": 3,
+     "wait_median": 30.2,
+     "wait_p95": 30.4
+    }
+   },
+   "per_phase": {
+    "learning": {
+     "alpha": {
+      "refusals": 236,
+      "failovers": 236,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 0,
+      "wait_median": 30.1,
+      "wait_p95": 30.4
+     },
+     "beta": {
+      "refusals": 199,
+      "failovers": 172,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 21,
+      "wait_median": 30.1,
+      "wait_p95": 30.5
+     },
+     "gamma": {
+      "refusals": 180,
+      "failovers": 161,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 3,
+      "wait_median": 30.2,
+      "wait_p95": 30.4
+     }
+    },
+    "learned": {
+     "alpha": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     },
+     "beta": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     },
+     "gamma": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     }
+    },
+    "after_alpha_changed": {
+     "alpha": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     },
+     "beta": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     },
+     "gamma": {
+      "refusals": 0,
+      "failovers": 0,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": null,
+      "charged_during_the_wait": 0,
+      "wait_median": null,
+      "wait_p95": null
+     }
+    }
+   },
+   "chosen_waits": {
+    "beta refused": [
+     {
+      "from_second": 1,
+      "wait": 30,
+      "why": "too_little_evidence"
+     }
+    ],
+    "gamma refused": [
+     {
+      "from_second": 1,
+      "wait": 30,
+      "why": "too_little_evidence"
+     }
+    ],
+    "alpha refused": [
+     {
+      "from_second": 1,
+      "wait": 30,
+      "why": "too_little_evidence"
+     }
+    ],
+    "gamma not_found": [
+     {
+      "from_second": 7,
+      "wait": 30,
+      "why": "too_little_evidence"
+     }
+    ],
+    "beta not_found": [
+     {
+      "from_second": 7,
+      "wait": 30,
+      "why": "too_little_evidence"
+     }
+    ],
+    "alpha not_found": [
+     {
+      "from_second": 11,
+      "wait": 30,
+      "why": "too_little_evidence"
+     }
+    ]
+   }
+  }
+ ]
+}

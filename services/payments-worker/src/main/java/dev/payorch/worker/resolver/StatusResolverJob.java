@@ -16,12 +16,8 @@ import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
 import dev.payorch.observability.LogContext;
 import dev.payorch.observability.TraceSpan;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.random.RandomGenerator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -85,21 +81,9 @@ public class StatusResolverJob {
 
   /** Checks every attempt whose check is due; returns how many it checked. */
   public int runOnce() {
-    List<Due> due = claim();
-    if (due.size() == 1) {
-      checkSafely(due.get(0));
-      return 1;
-    }
     // At once, not one after the other: a check that ends in a failover includes a whole charge at
     // the next gateway, and the other payments (and their customers) must not wait for that.
-    List<Future<?>> running = new ArrayList<>();
-    try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
-      for (Due d : due) running.add(threads.submit(() -> checkSafely(d)));
-    }
-    for (Future<?> f : running) {
-      if (f.state() == Future.State.FAILED && f.exceptionNow() instanceof Error e) throw e;
-    }
-    return due.size();
+    return AtOnce.each(claim(), this::checkSafely);
   }
 
   private void checkSafely(Due d) {

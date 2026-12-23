@@ -2,7 +2,7 @@
 
   python bench/failover-wait.py                     three seeds, four policies (~2.5 hours)
   python bench/failover-wait.py 42                  one seed (~50 min)
-  python bench/failover-wait.py --smoke             60 seconds of traffic; checks the script, not the engine
+  python bench/failover-wait.py --smoke             two policies, 60 seconds of traffic; checks the script, not the engine
 
 Policies: believe at once, wait 5 s, wait 30 s, learn the wait. They meet the same customers with the
 same luck (the simulator decides from seed, gateway and reference). Two stacks run side by side, with
@@ -25,6 +25,7 @@ from stack import GATEWAYS, ROOT, Stack, facts, http, save
 POLICIES = {"at-once": ("fixed", 0), "wait-5": ("fixed", 5), "wait-30": ("fixed", 30), "learned": ("learned", 0)}
 SMOKE = "--smoke" in sys.argv
 SEEDS = [int(a) for a in sys.argv[1:] if a.isdigit()] or ([42] if SMOKE else [42, 43, 44])
+PAIRS = [("wait-5", "learned")] if SMOKE else [("at-once", "learned"), ("wait-5", "wait-30")]
 SCENARIO = "change-of-mind"
 SPEC = json.loads((ROOT / f"bench/scenarios/{SCENARIO}.json").read_text("utf8"))
 CHANGE = SPEC["timeline"][0]["atSec"]
@@ -130,7 +131,7 @@ bad = 0
 for seed in SEEDS:
     began = time.time()
     runs = []
-    for pair in (("at-once", "learned"), ("wait-5", "wait-30")):
+    for pair in PAIRS:
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             runs += pool.map(lambda x: one(x[1], seed, 23000 + 1000 * x[0]), enumerate(pair))
     bad += sum(r["invariant_violations"] != 0 or r["request_errors"] != 0 for r in runs)

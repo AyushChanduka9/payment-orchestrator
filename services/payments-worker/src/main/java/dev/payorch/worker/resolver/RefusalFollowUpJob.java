@@ -56,17 +56,17 @@ public class RefusalFollowUpJob {
 
   /** Asks every question that is due; returns how many. */
   public int runOnce() {
-    List<Due> due = claim();
-    for (Due d : due) {
-      try (TraceSpan span =
-              TraceSpan.resume(d.traceparent(), "refusal follow-up").tag("gateway", d.gateway());
-          LogContext ignored = LogContext.forAttempt(d.paymentId(), d.attemptId())) {
-        ask(d);
-      } catch (RuntimeException e) {
-        log.warn("follow-up failed for attempt {}; asked again later", d.attemptId(), e);
-      }
+    return AtOnce.each(claim(), this::askSafely);
+  }
+
+  private void askSafely(Due d) {
+    try (TraceSpan span =
+            TraceSpan.resume(d.traceparent(), "refusal follow-up").tag("gateway", d.gateway());
+        LogContext ignored = LogContext.forAttempt(d.paymentId(), d.attemptId())) {
+      ask(d);
+    } catch (RuntimeException e) {
+      log.warn("follow-up failed for attempt {}; asked again later", d.attemptId(), e);
     }
-    return due.size();
   }
 
   private List<Due> claim() {

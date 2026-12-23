@@ -241,6 +241,29 @@ class FailoverWaitIT {
     for (UUID p : all) assertThat(env.paymentState(p)).isEqualTo("captured");
   }
 
+  @Test
+  void aWorkerThatDiesDuringTheWaitLosesNothing_theNextOneKeepsTheSameWait() {
+    UUID p = pay();
+    live(4);
+    // It takes the next question, then dies before the answer.
+    env.gateways.alpha.statusBehaviour =
+        id -> {
+          throw new AssertionError("killed");
+        };
+    env.pass(1);
+    try {
+      resolver.runOnce();
+    } catch (AssertionError killed) {
+      // the process is gone; everything it knew is in the database
+    }
+    env.gateways.alpha.statusBehaviour = id -> REFUSED;
+    live(4);
+    assertThat(env.gateways.beta.calls).isEmpty(); // not earlier because of the restart
+    live(35); // the dead worker's claim expires after 30 seconds
+    assertThat(env.gateways.beta.calls).hasSize(1);
+    assertThat(env.paymentState(p)).isEqualTo("captured");
+  }
+
   // ---- learned ---------------------------------------------------------------------------------
 
   /** Fills the evidence directly; the engine only ever reads the finished rows. */
