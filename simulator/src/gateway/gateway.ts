@@ -179,6 +179,13 @@ export class Gateway {
         rec.trueState = 'not_found';
         rec.responseKind = 'timeout';
         return timeout(cfg.timeoutMode === 'hang' ? cfg.timeoutHangMs : 0);
+      case 'lost_then_charged':
+        rec.trueState = 'not_found'; // and the status API says so, until the money moves
+        rec.responseKind = 'timeout';
+        this.ctx.clock.schedule(d.lateDelayMs ?? 0, () => {
+          this.succeed(rec, fee, this.ctx.clock.nowMs());
+        });
+        return timeout(cfg.timeoutMode === 'hang' ? cfg.timeoutHangMs : 0);
       case 'ghost':
         // The test card loses the webhook as well, so that only asking can find the charge.
         this.succeed(rec, fee, now, test === null);
@@ -205,9 +212,12 @@ export class Gateway {
         return this.respond(rec, d.latencyMs, cfg);
       case 'refused_then_charged':
         rec.trueState = 'failed';
-        rec.errorCode = 'rate_limited';
-        rec.errorHttp = 429; // a clear refusal: the engine may fail over at once
+        rec.errorCode = d.errorCode ?? 'gateway_error';
+        rec.errorHttp = d.errorHttp ?? 502;
         rec.responseKind = 'error';
+        if (test === null) {
+          this.ctx.webhooks.emit(this.name, rec, 'charge.failed', this.chargeData(rec));
+        }
         this.ctx.clock.schedule(d.lateDelayMs ?? 0, () => {
           this.succeed(rec, fee, this.ctx.clock.nowMs());
         });

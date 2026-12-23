@@ -15,16 +15,19 @@ async function load(name: string) {
 }
 
 describe('scenario files', () => {
-  it('ships the six scenarios from the spec, plus the short one for demos', async () => {
-    expect(await listScenarios(DIR)).toEqual([...SIX, 'live-demo'].sort());
-    expect(readdirSync(DIR).filter((f) => f.endsWith('.json'))).toHaveLength(7);
+  it('ships the six scenarios from the spec, plus the ones for demos and for changed answers', async () => {
+    expect(await listScenarios(DIR)).toEqual([...SIX, 'change-of-mind', 'live-demo'].sort());
+    expect(readdirSync(DIR).filter((f) => f.endsWith('.json'))).toHaveLength(8);
   });
 
-  it.each([...SIX, 'live-demo'])('%s validates (schema and every config patch)', async (name) => {
-    const s = await load(name);
-    expect(s.name).toBe(name);
-    expect(s.description.length).toBeGreaterThan(10);
-  });
+  it.each([...SIX, 'change-of-mind', 'live-demo'])(
+    '%s validates (schema and every config patch)',
+    async (name) => {
+      const s = await load(name);
+      expect(s.name).toBe(name);
+      expect(s.description.length).toBeGreaterThan(10);
+    },
+  );
 
   it('rejects malformed scenarios', async () => {
     const good = await load('steady');

@@ -19,7 +19,7 @@ export interface Decided {
   declineCode?: string;
   errorCode?: string;
   errorHttp?: number;
-  /** For late completion: how long the charge stays pending. */
+  /** For a late charge: how long after the request the money moves. */
   lateDelayMs?: number;
 }
 
@@ -64,7 +64,28 @@ export function decide(input: DecideInput): Decided {
       lateDelayMs: Math.round(min + draw('late-delay') * (max - min)),
     };
   }
-  if (kind < lostEnd) return { decision: 'lost', latencyMs };
+  // Its own draws, so that all other decisions stay as they are when this fault is switched on.
+  const changesMind = (share: number): number | null =>
+    draw('changes-mind') < share
+      ? Math.max(
+          1,
+          Math.round(
+            logNormal(
+              cfg.changesMind.delay.p50Ms,
+              cfg.changesMind.delay.p99Ms,
+              draw('changes-mind-1'),
+              draw('changes-mind-2'),
+            ),
+          ),
+        )
+      : null;
+
+  if (kind < lostEnd) {
+    const lateDelayMs = changesMind(cfg.changesMind.lostProb);
+    return lateDelayMs === null
+      ? { decision: 'lost', latencyMs }
+      : { decision: 'lost_then_charged', latencyMs, lateDelayMs };
+  }
 
   if (draw('outcome') < cfg.successRate) return { decision: 'succeeded', latencyMs };
 
@@ -74,5 +95,9 @@ export function decide(input: DecideInput): Decided {
     return { decision: 'declined', latencyMs, declineCode: code };
   }
   const err = ERROR_CODES[Math.floor(draw('error-code') * ERROR_CODES.length)] ?? ERROR_CODES[0];
-  return { decision: 'error', latencyMs, errorCode: err.code, errorHttp: err.http };
+  const error = { latencyMs, errorCode: err.code, errorHttp: err.http };
+  const lateDelayMs = changesMind(cfg.changesMind.refusedProb);
+  return lateDelayMs === null
+    ? { decision: 'error', ...error }
+    : { decision: 'refused_then_charged', ...error, lateDelayMs };
 }

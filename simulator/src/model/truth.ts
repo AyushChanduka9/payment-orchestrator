@@ -9,7 +9,8 @@ export type Decision =
   | 'ghost'
   | 'late'
   | 'bank_outage'
-  | 'refused_then_charged';
+  | 'refused_then_charged'
+  | 'lost_then_charged';
 export type ResponseKind = 'succeeded' | 'declined' | 'error' | 'timeout';
 
 export interface WebhookTruth {

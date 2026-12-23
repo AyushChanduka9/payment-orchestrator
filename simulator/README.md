@@ -28,23 +28,25 @@ Two clocks sit behind one interface:
 
 ### Charge responses
 
-| Situation                              | What the client sees                                                              | True state afterwards                                                        |
-| -------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Success                                | `201`, `status: succeeded`, `fee_minor`                                           | `succeeded`                                                                  |
-| Hard decline                           | `402`, `code`: `insufficient_funds`, `invalid_card` or `risk_block`               | `declined`                                                                   |
-| Gateway error / bank outage            | `502`/`503`, `code`: `gateway_error`, `service_unavailable` or `bank_unavailable` | `failed`                                                                     |
-| Rate limited                           | `429` + `Retry-After`                                                             | nothing recorded                                                             |
-| Unsupported method                     | `400 unsupported_method`                                                          | nothing recorded                                                             |
-| Same key, different body               | `422 idempotency_key_reused`                                                      | unchanged                                                                    |
-| **Lost request** (`timeoutProb`)       | no response (connection held then dropped, or reset)                              | `not_found`: **never charged**; a retry is a fresh attempt                   |
-| **Ghost success** (`ghostProb`)        | no response                                                                       | `succeeded`: **charged**. A retry with the same key returns the real success |
-| **Late completion** (`lateCompletion`) | no response                                                                       | `pending`, then `succeeded` after a delay; webhook only when it completes    |
+| Situation                                            | What the client sees                                                              | True state afterwards                                                        |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Success                                              | `201`, `status: succeeded`, `fee_minor`                                           | `succeeded`                                                                  |
+| Hard decline                                         | `402`, `code`: `insufficient_funds`, `invalid_card` or `risk_block`               | `declined`                                                                   |
+| Gateway error / bank outage                          | `502`/`503`, `code`: `gateway_error`, `service_unavailable` or `bank_unavailable` | `failed`                                                                     |
+| Rate limited                                         | `429` + `Retry-After`                                                             | nothing recorded                                                             |
+| Unsupported method                                   | `400 unsupported_method`                                                          | nothing recorded                                                             |
+| Same key, different body                             | `422 idempotency_key_reused`                                                      | unchanged                                                                    |
+| **Lost request** (`timeoutProb`)                     | no response (connection held then dropped, or reset)                              | `not_found`: **never charged**; a retry is a fresh attempt                   |
+| **Ghost success** (`ghostProb`)                      | no response                                                                       | `succeeded`: **charged**. A retry with the same key returns the real success |
+| **Late completion** (`lateCompletion`)               | no response                                                                       | `pending`, then `succeeded` after a delay; webhook only when it completes    |
+| **Takes back a refusal** (`changesMind.refusedProb`) | `502`/`503`                                                                       | `failed`, then `succeeded` after a delay                                     |
+| **Takes back "not found"** (`changesMind.lostProb`)  | no response                                                                       | `not_found`, then `succeeded` after a delay                                  |
 
 Errors use the engine's format: `{"error": {"code", "message", "details"}}`.
 
 ### Behaviour settings (per gateway and per method, changeable live)
 
-`supported`, `successRate`, `declineShare`, `latency {p50Ms, p99Ms}` (log-normal), `timeoutProb`, `ghostProb`, `lateCompletion {prob, delayMs{min,max}}`, `statusApiErrorRate`, `fees {bps, fixedMinor}`, `rateLimit {rps, burst}`, `outageBanks[]`; per gateway: `webhook {enabled, delay, dropRate, dupRate, reorderWindowMs}`, `timeoutMode` (`hang`/`reset`), `timeoutHangMs`. `ghostProb + lateCompletion.prob + timeoutProb` must be at most 1 (they are mutually exclusive slices of one draw).
+`supported`, `successRate`, `declineShare`, `latency {p50Ms, p99Ms}` (log-normal), `timeoutProb`, `ghostProb`, `lateCompletion {prob, delayMs{min,max}}`, `changesMind {refusedProb, lostProb, delay {p50Ms, p99Ms}}`, `statusApiErrorRate`, `fees {bps, fixedMinor}`, `rateLimit {rps, burst}`, `outageBanks[]`; per gateway: `webhook {enabled, delay, dropRate, dupRate, reorderWindowMs}`, `timeoutMode` (`hang`/`reset`), `timeoutHangMs`. `ghostProb + lateCompletion.prob + timeoutProb` must be at most 1 (they are mutually exclusive slices of one draw).
 
 Banks are invented: UPI handle suffix or netbanking code in `ARKB, BRLN, CRST, DLTA, EMRD`; card networks `nimbus` (BIN starting 4, other) and `vertex` (5, 6).
 

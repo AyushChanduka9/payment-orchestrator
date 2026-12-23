@@ -101,4 +101,36 @@ describe('decide', () => {
     }
     expect(kinds.has('lost') && kinds.has('succeeded')).toBe(true);
   });
+
+  it('a gateway can take back a refusal or a lost request, at the configured rates', () => {
+    const f = fractions(
+      {
+        successRate: 0,
+        declineShare: 0,
+        timeoutProb: 0.5,
+        changesMind: { refusedProb: 0.2, lostProb: 0.1 },
+      },
+      20000,
+    );
+    expect(f['refused_then_charged']).toBeCloseTo(0.1, 1.5);
+    expect(f['error']).toBeCloseTo(0.4, 1.5);
+    expect(f['lost_then_charged']).toBeCloseTo(0.05, 1.5);
+    expect(f['lost']).toBeCloseTo(0.45, 1.5);
+  });
+
+  it('taking back a "no" changes nothing about the other decisions', () => {
+    const patch = { successRate: 0.5, timeoutProb: 0.2, ghostProb: 0.1 };
+    const undo: Record<string, string> = {
+      refused_then_charged: 'error',
+      lost_then_charged: 'lost',
+    };
+    for (let i = 0; i < 2000; i++) {
+      const ref = `ref-${String(i)}`;
+      const { lateDelayMs, decision, ...rest } = decide(
+        input({ ...patch, changesMind: { refusedProb: 1, lostProb: 1 } }, ref),
+      );
+      expect({ decision: undo[decision] ?? decision, ...rest }).toEqual(decide(input(patch, ref)));
+      expect(lateDelayMs !== undefined).toBe(decision in undo);
+    }
+  });
 });

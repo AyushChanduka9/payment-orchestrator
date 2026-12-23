@@ -33,6 +33,15 @@ export const methodBehaviorSchema = z
         .strictObject({ min: z.number().int().nonnegative(), max: z.number().int().nonnegative() })
         .refine((d) => d.max >= d.min, { error: 'max must be >= min' }),
     }),
+    /** The gateway takes back a "no": it charges after having said that it did not. */
+    changesMind: z.strictObject({
+      /** Share of the gateway errors (clear refusals) that go through later. */
+      refusedProb: prob,
+      /** Share of the lost requests ("not found") that go through later. */
+      lostProb: prob,
+      /** How long after the request (log-normal). */
+      delay: latency,
+    }),
     /** Probability that GET /charges/{key} itself fails with a 503. */
     statusApiErrorRate: prob,
     fees: z.strictObject({
@@ -80,6 +89,7 @@ function method(
     timeoutProb: 0.002,
     ghostProb: 0,
     lateCompletion: { prob: 0, delayMs: { min: 5000, max: 20000 } },
+    changesMind: { refusedProb: 0, lostProb: 0, delay: { p50Ms: 5000, p99Ms: 20000 } },
     statusApiErrorRate: 0,
     rateLimit: null,
     outageBanks: [],

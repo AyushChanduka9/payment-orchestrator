@@ -33,6 +33,13 @@ export function testDecision(test: TestCase, first: boolean, latencyMs: number):
     case 'ghost':
       return { decision: 'ghost', latencyMs };
     case 'double':
-      return { decision: 'refused_then_charged', latencyMs, lateDelayMs: DOUBLE_DELAY_MS };
+      // A 429 is a clear refusal: the engine may fail over at once.
+      return {
+        decision: 'refused_then_charged',
+        latencyMs,
+        errorCode: 'rate_limited',
+        errorHttp: 429,
+        lateDelayMs: DOUBLE_DELAY_MS,
+      };
   }
 }

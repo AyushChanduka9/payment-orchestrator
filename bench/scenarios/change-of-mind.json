@@ -1,0 +1,206 @@
+{
+  "name": "change-of-mind",
+  "version": 1,
+  "description": "Many refusals. Alpha never takes one back, beta often does within seconds, gamma rarely but late. From 420s alpha does it too.",
+  "seed": 42,
+  "durationSec": 720,
+  "gateways": {
+    "alpha": {
+      "methods": {
+        "card": {
+          "successRate": 0.8,
+          "declineShare": 0,
+          "timeoutProb": 0.03,
+          "changesMind": {
+            "refusedProb": 0,
+            "lostProb": 0,
+            "delay": {
+              "p50Ms": 5000,
+              "p99Ms": 20000
+            }
+          }
+        },
+        "upi": {
+          "successRate": 0.8,
+          "declineShare": 0,
+          "timeoutProb": 0.03,
+          "changesMind": {
+            "refusedProb": 0,
+            "lostProb": 0,
+            "delay": {
+              "p50Ms": 5000,
+              "p99Ms": 20000
+            }
+          }
+        },
+        "netbanking": {
+          "successRate": 0.8,
+          "declineShare": 0,
+          "timeoutProb": 0.03,
+          "changesMind": {
+            "refusedProb": 0,
+            "lostProb": 0,
+            "delay": {
+              "p50Ms": 5000,
+              "p99Ms": 20000
+            }
+          }
+        }
+      },
+      "webhook": {
+        "dropRate": 0.3
+      }
+    },
+    "beta": {
+      "methods": {
+        "card": {
+          "successRate": 0.8,
+          "declineShare": 0,
+          "timeoutProb": 0.03,
+          "changesMind": {
+            "refusedProb": 0.08,
+            "lostProb": 0.08,
+            "delay": {
+              "p50Ms": 3500,
+              "p99Ms": 9000
+            }
+          }
+        },
+        "upi": {
+          "successRate": 0.8,
+          "declineShare": 0,
+          "timeoutProb": 0.03,
+          "changesMind": {
+            "refusedProb": 0.08,
+            "lostProb": 0.08,
+            "delay": {
+              "p50Ms": 3500,
+              "p99Ms": 9000
+            }
+          }
+        },
+        "netbanking": {
+          "successRate": 0.8,
+          "declineShare": 0,
+          "timeoutProb": 0.03,
+          "changesMind": {
+            "refusedProb": 0.08,
+            "lostProb": 0.08,
+            "delay": {
+              "p50Ms": 3500,
+              "p99Ms": 9000
+            }
+          }
+        }
+      },
+      "webhook": {
+        "dropRate": 0.3
+      }
+    },
+    "gamma": {
+      "methods": {
+        "card": {
+          "successRate": 0.8,
+          "declineShare": 0,
+          "timeoutProb": 0.03,
+          "changesMind": {
+            "refusedProb": 0.02,
+            "lostProb": 0.02,
+            "delay": {
+              "p50Ms": 14000,
+              "p99Ms": 28000
+            }
+          }
+        },
+        "upi": {
+          "successRate": 0.8,
+          "declineShare": 0,
+          "timeoutProb": 0.03,
+          "changesMind": {
+            "refusedProb": 0.02,
+            "lostProb": 0.02,
+            "delay": {
+              "p50Ms": 14000,
+              "p99Ms": 28000
+            }
+          }
+        },
+        "netbanking": {
+          "successRate": 0.8,
+          "declineShare": 0,
+          "timeoutProb": 0.03,
+          "changesMind": {
+            "refusedProb": 0.02,
+            "lostProb": 0.02,
+            "delay": {
+              "p50Ms": 14000,
+              "p99Ms": 28000
+            }
+          }
+        }
+      },
+      "webhook": {
+        "dropRate": 0.3
+      }
+    }
+  },
+  "timeline": [
+    {
+      "atSec": 420,
+      "gateway": "alpha",
+      "patch": {
+        "methods": {
+          "card": {
+            "changesMind": {
+              "refusedProb": 0.08,
+              "lostProb": 0.08,
+              "delay": {
+                "p50Ms": 6000,
+                "p99Ms": 18000
+              }
+            }
+          },
+          "upi": {
+            "changesMind": {
+              "refusedProb": 0.08,
+              "lostProb": 0.08,
+              "delay": {
+                "p50Ms": 6000,
+                "p99Ms": 18000
+              }
+            }
+          },
+          "netbanking": {
+            "changesMind": {
+              "refusedProb": 0.08,
+              "lostProb": 0.08,
+              "delay": {
+                "p50Ms": 6000,
+                "p99Ms": 18000
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "traffic": {
+    "phases": [
+      {
+        "fromSec": 0,
+        "ratePerSec": 40
+      }
+    ],
+    "methodMix": {
+      "card": 0.34,
+      "upi": 0.33,
+      "netbanking": 0.33
+    },
+    "amount": {
+      "minMinor": 10000,
+      "maxMinor": 500000
+    },
+    "currency": "INR",
+    "refundRate": 0
+  }
+}

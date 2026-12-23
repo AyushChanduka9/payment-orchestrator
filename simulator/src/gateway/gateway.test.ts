@@ -86,6 +86,35 @@ describe('charges', () => {
     expect(gw.getCharge('k1').body).toMatchObject({ status: 'succeeded' });
   });
 
+  it('TAKES BACK A REFUSAL: failed first, charged later, and the status API follows', () => {
+    const { sim, clock } = makeSim();
+    const delay = { p50Ms: 4000, p99Ms: 4000 };
+    const card = { successRate: 0, declineShare: 0, timeoutProb: 0 };
+    sim.patchConfig('alpha', {
+      methods: { card: { ...card, changesMind: { refusedProb: 1, delay } } },
+    });
+    const gw = sim.gateways.alpha;
+    const r = gw.charge('k1', cardCharge('ord-1'));
+    expect(r.outcome.kind === 'response' && [502, 503].includes(r.outcome.http)).toBe(true);
+    expect(gw.getCharge('k1').body).toMatchObject({ status: 'failed' });
+    clock.runUntil(clock.nowMs() + 4000);
+    expect(gw.getCharge('k1').body).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('TAKES BACK "NOT FOUND": the lost request was not lost after all', () => {
+    const { sim, clock } = makeSim();
+    const delay = { p50Ms: 9000, p99Ms: 9000 };
+    sim.patchConfig('alpha', {
+      methods: { card: { timeoutProb: 1, changesMind: { lostProb: 1, delay } } },
+    });
+    const gw = sim.gateways.alpha;
+    expect(gw.charge('k1', cardCharge('ord-1')).outcome.kind).toBe('timeout');
+    clock.runUntil(clock.nowMs() + 8999);
+    expect(gw.getCharge('k1').http).toBe(404);
+    clock.runUntil(clock.nowMs() + 1);
+    expect(gw.getCharge('k1').body).toMatchObject({ status: 'succeeded' });
+  });
+
   it('declines are hard failures with a code; gateway errors are 5xx', () => {
     const { sim } = makeSim();
     sim.patchConfig('alpha', {
