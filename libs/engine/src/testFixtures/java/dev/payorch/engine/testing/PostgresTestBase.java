@@ -50,7 +50,7 @@ public final class PostgresTestBase {
       JDBC.execute("SET LOCAL session_replication_role = replica");
       JDBC.execute(
           "TRUNCATE payments, payment_attempts, reversals, refunds, idempotency_keys,"
-              + " inbound_webhook_events, outbox_events CASCADE");
+              + " inbound_webhook_events, outbox_events, gateway_evidence_since CASCADE");
     });
   }
 

@@ -1,8 +1,10 @@
 package dev.payorch.worker;
 
+import dev.payorch.engine.RefusalBook;
 import dev.payorch.observability.TraceSpan;
 import dev.payorch.worker.merchant.MerchantWebhookConsumer;
 import dev.payorch.worker.merchant.MerchantWebhookSender;
+import dev.payorch.worker.resolver.RefusalFollowUpJob;
 import dev.payorch.worker.resolver.StatusResolverJob;
 import dev.payorch.worker.reversal.RefundExecutor;
 import dev.payorch.worker.reversal.ReversalExecutor;
@@ -18,6 +20,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 class JobScheduler {
   private static final Logger log = LoggerFactory.getLogger(JobScheduler.class);
   private final StatusResolverJob resolver;
+  private final RefusalFollowUpJob followUp;
+  private final RefusalBook refusals;
   private final PaymentSweeper sweeper;
   private final ReversalExecutor reversals;
   private final RefundExecutor refunds;
@@ -26,6 +30,8 @@ class JobScheduler {
 
   JobScheduler(
       StatusResolverJob resolver,
+      RefusalFollowUpJob followUp,
+      RefusalBook refusals,
       PaymentSweeper sweeper,
       ReversalExecutor reversals,
       RefundExecutor refunds,
@@ -35,6 +41,8 @@ class JobScheduler {
     this.webhooks = webhooks;
     this.refunds = refunds;
     this.resolver = resolver;
+    this.followUp = followUp;
+    this.refusals = refusals;
     this.sweeper = sweeper;
     this.reversals = reversals;
   }
@@ -42,6 +50,22 @@ class JobScheduler {
   @Scheduled(fixedDelayString = "${payorch.resolver.poll-interval:500ms}")
   void resolve() {
     run("status resolver", resolver::runOnce);
+  }
+
+  @Scheduled(fixedDelayString = "${payorch.failover.poll-interval:500ms}")
+  void followUp() {
+    run(
+        "refusal follow-up",
+        () -> {
+          int total = 0;
+          for (int n = followUp.runOnce(); n > 0; n = followUp.runOnce()) total += n;
+          return total;
+        });
+  }
+
+  @Scheduled(fixedDelayString = "${payorch.failover.change-interval:5s}")
+  void noticeChangedGateways() {
+    run("evidence check", refusals::forgetOutdatedEvidence);
   }
 
   @Scheduled(fixedDelayString = "${payorch.sweeper.poll-interval:5s}")

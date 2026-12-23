@@ -5,6 +5,7 @@ import dev.payorch.core.Backoff;
 import dev.payorch.core.PaymentEvent;
 import dev.payorch.core.PaymentState;
 import dev.payorch.core.ResolverDecision;
+import dev.payorch.core.StatusAnswer;
 import dev.payorch.core.StatusReport;
 import dev.payorch.core.StatusResolver;
 import dev.payorch.engine.ApplyResult;
@@ -15,8 +16,12 @@ import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
 import dev.payorch.observability.LogContext;
 import dev.payorch.observability.TraceSpan;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.random.RandomGenerator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -81,17 +86,31 @@ public class StatusResolverJob {
   /** Checks every attempt whose check is due; returns how many it checked. */
   public int runOnce() {
     List<Due> due = claim();
-    for (Due d : due) {
-      try (TraceSpan span =
-              TraceSpan.resume(d.traceparent(), "status check").tag("gateway", d.gateway());
-          LogContext ignored = LogContext.forAttempt(d.paymentId(), d.attemptId())) {
-        check(d);
-      } catch (RuntimeException e) {
-        log.warn(
-            "status check failed for attempt {}; the claim lease will retry it", d.attemptId(), e);
-      }
+    if (due.size() == 1) {
+      checkSafely(due.get(0));
+      return 1;
+    }
+    // At once, not one after the other: a check that ends in a failover includes a whole charge at
+    // the next gateway, and the other payments (and their customers) must not wait for that.
+    List<Future<?>> running = new ArrayList<>();
+    try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (Due d : due) running.add(threads.submit(() -> checkSafely(d)));
+    }
+    for (Future<?> f : running) {
+      if (f.state() == Future.State.FAILED && f.exceptionNow() instanceof Error e) throw e;
     }
     return due.size();
+  }
+
+  private void checkSafely(Due d) {
+    try (TraceSpan span =
+            TraceSpan.resume(d.traceparent(), "status check").tag("gateway", d.gateway());
+        LogContext ignored = LogContext.forAttempt(d.paymentId(), d.attemptId())) {
+      check(d);
+    } catch (RuntimeException e) {
+      log.warn(
+          "status check failed for attempt {}; the claim lease will retry it", d.attemptId(), e);
+    }
   }
 
   private List<Due> claim() {
@@ -142,7 +161,12 @@ public class StatusResolverJob {
             applier.applyAttemptOutcome(
                 d.attemptId(),
                 new OutcomeReport(
-                    r.outcome(), report.gatewayRef(), report.feeMinor(), null, "resolver"));
+                    r.outcome(),
+                    report.gatewayRef(),
+                    report.feeMinor(),
+                    null,
+                    "resolver",
+                    refusal(report.answer())));
         log.info(
             "attempt {} resolved as {} via status API: {}",
             d.attemptId(),
@@ -169,6 +193,14 @@ public class StatusResolverJob {
         }
       }
     }
+  }
+
+  private static OutcomeReport.Refusal refusal(StatusAnswer answer) {
+    return switch (answer) {
+      case FAILED -> OutcomeReport.Refusal.REFUSED;
+      case NOT_FOUND -> OutcomeReport.Refusal.NOT_FOUND;
+      default -> null;
+    };
   }
 
   private void reschedule(Due d, long delayMs) {

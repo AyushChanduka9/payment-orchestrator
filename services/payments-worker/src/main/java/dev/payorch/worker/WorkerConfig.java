@@ -8,6 +8,7 @@ import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
 import dev.payorch.engine.RealSecrets;
+import dev.payorch.engine.RefusalBook;
 import dev.payorch.engine.RoutingConfiguration;
 import dev.payorch.gateway.SimulatedGatewayClient;
 import dev.payorch.queue.Queue;
@@ -23,6 +24,7 @@ import dev.payorch.worker.outbox.OutboxPublisher;
 import dev.payorch.worker.outbox.OutboxScheduler;
 import dev.payorch.worker.recon.ReconJob;
 import dev.payorch.worker.recon.ReconScheduler;
+import dev.payorch.worker.resolver.RefusalFollowUpJob;
 import dev.payorch.worker.resolver.ResolverConfig;
 import dev.payorch.worker.resolver.StatusResolverJob;
 import dev.payorch.worker.reversal.RefundExecutor;
@@ -115,9 +117,10 @@ class WorkerConfig {
       JdbcTemplate jdbc,
       TransactionTemplate tx,
       EngineMetrics metrics,
+      RefusalBook refusals,
       @Value("${payorch.resolution.deadline:60s}") Duration deadline,
       @Value("${payorch.resolution.first-check-delay:1s}") Duration firstCheck) {
-    return new JdbcOutcomeApplier(jdbc, tx, metrics, deadline, firstCheck);
+    return new JdbcOutcomeApplier(jdbc, tx, metrics, refusals, deadline, firstCheck);
   }
 
   /** Same explicit timeouts as the API: no outbound call can hang forever. */
@@ -176,6 +179,16 @@ class WorkerConfig {
   }
 
   @Bean
+  RefusalFollowUpJob refusalFollowUpJob(
+      JdbcTemplate jdbc,
+      TransactionTemplate tx,
+      OutcomeApplier applier,
+      GatewayClients gateways,
+      RefusalBook refusals) {
+    return new RefusalFollowUpJob(jdbc, tx, applier, gateways, refusals, 50);
+  }
+
+  @Bean
   PaymentSweeper paymentSweeper(
       JdbcTemplate jdbc,
       PaymentDriver driver,
@@ -227,11 +240,14 @@ class WorkerConfig {
   @Bean
   JobScheduler jobScheduler(
       StatusResolverJob resolver,
+      RefusalFollowUpJob followUp,
+      RefusalBook refusals,
       PaymentSweeper sweeper,
       ReversalExecutor reversals,
       RefundExecutor refunds,
       MerchantWebhookConsumer events,
       MerchantWebhookSender webhooks) {
-    return new JobScheduler(resolver, sweeper, reversals, refunds, events, webhooks);
+    return new JobScheduler(
+        resolver, followUp, refusals, sweeper, reversals, refunds, events, webhooks);
   }
 }

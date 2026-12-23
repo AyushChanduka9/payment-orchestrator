@@ -1,5 +1,6 @@
 package dev.payorch.engine;
 
+import dev.payorch.core.AttemptOutcome;
 import dev.payorch.core.AttemptState;
 import dev.payorch.core.OutcomeDecider;
 import dev.payorch.core.OutcomeDecision;
@@ -32,15 +33,24 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
   private final JdbcTemplate jdbc;
   private final TransactionTemplate tx;
   private final EngineMetrics metrics;
+  private final RefusalBook refusals;
 
   private final java.time.Duration resolutionDeadline;
   private final java.time.Duration firstCheckDelay;
 
   public JdbcOutcomeApplier(JdbcTemplate jdbc, TransactionTemplate tx, EngineMetrics metrics) {
-    this(jdbc, tx, metrics, java.time.Duration.ofSeconds(60), java.time.Duration.ofSeconds(1));
+    this(
+        jdbc,
+        tx,
+        metrics,
+        new RefusalBook(
+            jdbc, FailoverWaitConfig.of(FailoverWaitConfig.Mode.OFF, 0), EngineMetrics.NONE),
+        java.time.Duration.ofSeconds(60),
+        java.time.Duration.ofSeconds(1));
   }
 
   /**
+   * @param refusals decides whether a "not charged" may be believed yet
    * @param resolutionDeadline how long a payment may stay {@code resolving} before it needs a human
    * @param firstCheckDelay how long after going unknown the worker first asks the gateway
    */
@@ -48,11 +58,13 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
       JdbcTemplate jdbc,
       TransactionTemplate tx,
       EngineMetrics metrics,
+      RefusalBook refusals,
       java.time.Duration resolutionDeadline,
       java.time.Duration firstCheckDelay) {
     this.jdbc = jdbc;
     this.tx = tx;
     this.metrics = metrics;
+    this.refusals = refusals;
     this.resolutionDeadline = resolutionDeadline;
     this.firstCheckDelay = firstCheckDelay;
   }
@@ -133,9 +145,33 @@ public class JdbcOutcomeApplier implements OutcomeApplier {
             c.reason());
         yield new ApplyResult(ApplyResult.Kind.CONFLICT, payment.state(), c.reason());
       }
-      case OutcomeDecision.Apply a -> applyChange(payment, attempt, report, a);
-      case OutcomeDecision.LateSuccess l -> lateSuccess(payment, attempt, report, l);
+      case OutcomeDecision.Apply a -> {
+        if (a.newAttempt() == AttemptState.FAILED
+            && !refusals.believe(attemptId, attempt.gateway(), payment.merchantId(), report)) {
+          yield doubt(payment, attempt, report);
+        }
+        if (a.newAttempt() == AttemptState.SUCCEEDED) {
+          refusals.charged(attemptId, attempt.gateway(), report);
+        }
+        yield applyChange(payment, attempt, report, a);
+      }
+      case OutcomeDecision.LateSuccess l -> {
+        refusals.charged(attemptId, attempt.gateway(), report);
+        yield lateSuccess(payment, attempt, report, l);
+      }
     };
+  }
+
+  /** "Not charged", but not believed yet: for the payment that is the same as no answer at all. */
+  private ApplyResult doubt(Locked payment, Attempt attempt, OutcomeReport report) {
+    if (attempt.state() == AttemptState.PENDING
+        && OutcomeDecider.decide(payment.state(), attempt.state(), AttemptOutcome.UNKNOWN)
+            instanceof OutcomeDecision.Apply unknown) {
+      applyChange(payment, attempt, report, unknown);
+    }
+    refusals.scheduleQuestion(attempt.id());
+    return new ApplyResult(
+        ApplyResult.Kind.DOUBTED, PaymentState.RESOLVING, "waiting before believing the refusal");
   }
 
   private ApplyResult applyChange(

@@ -5,11 +5,13 @@ import static dev.payorch.engine.testing.PostgresTestBase.JDBC;
 
 import dev.payorch.core.PaymentMethod;
 import dev.payorch.engine.EngineMetrics;
+import dev.payorch.engine.FailoverWaitConfig;
 import dev.payorch.engine.GatewayClients;
 import dev.payorch.engine.JdbcOutcomeApplier;
 import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
+import dev.payorch.engine.RefusalBook;
 import dev.payorch.engine.testing.Gateways;
 import dev.payorch.engine.testing.PostgresTestBase;
 import dev.payorch.gateway.GatewayClient;
@@ -19,6 +21,7 @@ import dev.payorch.routing.GatewayProfile;
 import dev.payorch.routing.PriorityRouter;
 import dev.payorch.routing.RoutingStats;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,7 +38,8 @@ final class WorkerTestEnv {
   final Gateways gateways = new Gateways();
   final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   final EngineMetrics metrics = new EngineMetrics(meters);
-  final OutcomeApplier applier = new JdbcOutcomeApplier(jdbc, tx, metrics);
+  final RefusalBook refusals;
+  final OutcomeApplier applier;
   final PaymentRepository payments = new PaymentRepository(jdbc, metrics);
   final GatewayClients clients;
   final PaymentDriver driver;
@@ -48,6 +52,14 @@ final class WorkerTestEnv {
    * @param custom gateways to use instead of the scripted ones
    */
   WorkerTestEnv(Map<String, GatewayClient> custom) {
+    this(custom, FailoverWaitConfig.of(FailoverWaitConfig.Mode.OFF, 0));
+  }
+
+  WorkerTestEnv(Map<String, GatewayClient> custom, FailoverWaitConfig waits) {
+    refusals = new RefusalBook(jdbc, waits, metrics);
+    applier =
+        new JdbcOutcomeApplier(
+            jdbc, tx, metrics, refusals, Duration.ofSeconds(60), Duration.ofSeconds(1));
     clients = custom == null ? gateways.clients() : new GatewayClients(custom);
     // Each test starts clean: leftover due checks from other tests would be picked up by the jobs.
     PostgresTestBase.deletePayments();
@@ -71,6 +83,30 @@ final class WorkerTestEnv {
             metrics,
             3,
             System::currentTimeMillis);
+  }
+
+  /** Moves everything in the database into the past, which is the same as waiting. */
+  void pass(double seconds) {
+    String s = " - make_interval(secs => " + seconds + ")";
+    jdbc.update(
+        "UPDATE payments SET updated_at = updated_at"
+            + s
+            + ", resolve_deadline = resolve_deadline"
+            + s);
+    jdbc.update(
+        "UPDATE payment_attempts SET created_at = created_at"
+            + s
+            + ", next_check_at = next_check_at"
+            + s);
+    jdbc.update("UPDATE reversals SET next_try_at = next_try_at" + s);
+    jdbc.update("UPDATE refunds SET next_try_at = next_try_at" + s);
+    jdbc.update(
+        "UPDATE gateway_refusals SET said_no_at = said_no_at"
+            + s
+            + ", believed_at = believed_at"
+            + s
+            + ", next_check_at = next_check_at"
+            + s);
   }
 
   String paymentState(UUID p) {

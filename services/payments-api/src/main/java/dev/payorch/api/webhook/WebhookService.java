@@ -177,6 +177,7 @@ public class WebhookService {
         switch (r.kind()) {
           case APPLIED -> "applied";
           case DUPLICATE -> "duplicate";
+          case DOUBTED -> "doubted";
           case CONFLICT -> "conflict";
           case LATE_SUCCESS -> "late_success";
           case UNKNOWN_ATTEMPT -> "unknown_attempt";

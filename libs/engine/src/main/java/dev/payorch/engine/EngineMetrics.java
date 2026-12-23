@@ -90,6 +90,15 @@ public final class EngineMetrics {
     count(second ? "double.charges.detected" : "late.successes.detected", "gateway", gateway);
   }
 
+  void failoverWait(String gateway, int seconds) {
+    count("failover.waits", "gateway", gateway, "seconds", String.valueOf(seconds));
+  }
+
+  /** A gateway charged after saying that it had not; {@code tooLate}: we had believed it. */
+  void refusalTakenBack(String gateway, boolean tooLate) {
+    count("refusals.taken.back", "gateway", gateway, "seen", tooLate ? "too_late" : "in_time");
+  }
+
   void failover(String from, String to, String reason) {
     count("failovers", "from", from, "to", to, "reason", reason);
   }

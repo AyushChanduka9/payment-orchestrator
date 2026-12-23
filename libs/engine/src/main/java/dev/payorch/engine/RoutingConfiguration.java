@@ -27,6 +27,27 @@ public class RoutingConfiguration {
     return new EngineMetrics(registry);
   }
 
+  /** Shared as well: the API hears a "no" first, the worker asks again. */
+  @Bean
+  RefusalBook refusalBook(
+      JdbcTemplate jdbc,
+      EngineMetrics metrics,
+      @Value("${payorch.failover.wait:off}") String mode,
+      @Value("${payorch.failover.fixed-wait:0}") int fixedWait,
+      @Value("${payorch.failover.follow-up:60,180,600}") java.util.List<Integer> followUp,
+      @Value("${payorch.failover.risk-limit:0.005}") double riskLimit,
+      @Value("${payorch.failover.evidence-max-age:5s}") Duration evidenceMaxAge) {
+    return new RefusalBook(
+        jdbc,
+        new FailoverWaitConfig(
+            FailoverWaitConfig.Mode.valueOf(mode.toUpperCase(java.util.Locale.ROOT)),
+            fixedWait,
+            followUp,
+            riskLimit,
+            evidenceMaxAge),
+        metrics);
+  }
+
   @Bean
   RoutingRedis routingRedis(
       @Value("${spring.data.redis.host:localhost}") String host,

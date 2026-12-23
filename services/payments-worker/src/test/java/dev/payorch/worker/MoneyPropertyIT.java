@@ -7,6 +7,8 @@ import dev.payorch.core.AttemptOutcome;
 import dev.payorch.core.PaymentState;
 import dev.payorch.core.UuidV7Generator;
 import dev.payorch.engine.ApplyResult;
+import dev.payorch.engine.FailoverWaitConfig;
+import dev.payorch.engine.FailoverWaitConfig.Mode;
 import dev.payorch.engine.InvariantChecker;
 import dev.payorch.engine.OutcomeReport;
 import dev.payorch.engine.PaymentRepository;
@@ -15,6 +17,7 @@ import dev.payorch.engine.testing.ScriptedGateway.ProcessCrash;
 import dev.payorch.worker.TruthfulGateway.Charge;
 import dev.payorch.worker.TruthfulGateway.Reversal;
 import dev.payorch.worker.TruthfulGateway.Truth;
+import dev.payorch.worker.resolver.RefusalFollowUpJob;
 import dev.payorch.worker.resolver.ResolverConfig;
 import dev.payorch.worker.resolver.StatusResolverJob;
 import dev.payorch.worker.reversal.RefundExecutor;
@@ -76,6 +79,7 @@ class MoneyPropertyIT {
     SWEEP,
     REVERSE,
     REFUND,
+    FOLLOW_UP,
     /** All of them at once, next to webhooks for every charge. */
     EVERYTHING_AT_ONCE
   }
@@ -118,13 +122,24 @@ class MoneyPropertyIT {
       @ForAll("histories") List<Step> history,
       @ForAll("chargeLists") List<Charge> charges,
       @ForAll("reversalLists") List<Reversal> reversals,
-      @ForAll("statusLists") List<Boolean> statusWorks)
+      @ForAll("statusLists") List<Boolean> statusWorks,
+      @ForAll("waits") FailoverWaitConfig waits)
       throws Exception {
-    World w = new World(charges, reversals, statusWorks);
+    World w = new World(charges, reversals, statusWorks, waits);
     w.pay(new Pay(10_000, false)); // so that even the shortest history has a payment in it
     for (Step s : history) w.run(s);
     w.calmDown();
     w.check();
+  }
+
+  /** Every history can also happen while refusals are doubted (D-079). */
+  @Provide
+  Arbitrary<FailoverWaitConfig> waits() {
+    return Arbitraries.of(
+        FailoverWaitConfig.of(Mode.OFF, 0),
+        FailoverWaitConfig.of(Mode.FIXED, 0),
+        FailoverWaitConfig.of(Mode.FIXED, 10),
+        FailoverWaitConfig.of(Mode.LEARNED, 0));
   }
 
   @Provide
@@ -154,34 +169,46 @@ class MoneyPropertyIT {
             new TruthfulGateway("alpha"),
             new TruthfulGateway("beta"),
             new TruthfulGateway("gamma"));
-    final WorkerTestEnv env =
-        new WorkerTestEnv(
-            Map.of("alpha", gateways.get(0), "beta", gateways.get(1), "gamma", gateways.get(2)));
+    final WorkerTestEnv env;
     // Never give up here: running out of tries is a different test (it needs a human).
     final ReversalConfig patient =
         new ReversalConfig(
             Duration.ofSeconds(60), Duration.ofSeconds(2), Duration.ofSeconds(10), 1_000, 20);
-    final StatusResolverJob resolver =
-        new StatusResolverJob(
-            env.jdbc,
-            env.tx,
-            env.payments,
-            env.applier,
-            env.driver,
-            env.clients,
-            ResolverConfig.defaults(),
-            new Random(1));
-    final PaymentSweeper sweeper =
-        new PaymentSweeper(
-            env.jdbc, env.driver, Duration.ofSeconds(15), 20, Duration.ofSeconds(10));
-    final ReversalExecutor reverser =
-        new ReversalExecutor(env.jdbc, env.tx, env.clients, patient, new Random(2));
-    final RefundExecutor refunder =
-        new RefundExecutor(env.jdbc, env.tx, env.clients, patient, new Random(3));
-    final RefundRepository refunds = new RefundRepository(env.jdbc);
+    final StatusResolverJob resolver;
+    final RefusalFollowUpJob followUp;
+    final PaymentSweeper sweeper;
+    final ReversalExecutor reverser;
+    final RefundExecutor refunder;
+    final RefundRepository refunds;
     final List<UUID> payments = new ArrayList<>();
 
-    World(List<Charge> charges, List<Reversal> reversals, List<Boolean> statusWorks) {
+    World(
+        List<Charge> charges,
+        List<Reversal> reversals,
+        List<Boolean> statusWorks,
+        FailoverWaitConfig waits) {
+      env =
+          new WorkerTestEnv(
+              Map.of("alpha", gateways.get(0), "beta", gateways.get(1), "gamma", gateways.get(2)),
+              waits);
+      resolver =
+          new StatusResolverJob(
+              env.jdbc,
+              env.tx,
+              env.payments,
+              env.applier,
+              env.driver,
+              env.clients,
+              ResolverConfig.defaults(),
+              new Random(1));
+      followUp =
+          new RefusalFollowUpJob(env.jdbc, env.tx, env.applier, env.clients, env.refusals, 20);
+      sweeper =
+          new PaymentSweeper(
+              env.jdbc, env.driver, Duration.ofSeconds(15), 20, Duration.ofSeconds(10));
+      reverser = new ReversalExecutor(env.jdbc, env.tx, env.clients, patient, new Random(2));
+      refunder = new RefundExecutor(env.jdbc, env.tx, env.clients, patient, new Random(3));
+      refunds = new RefundRepository(env.jdbc);
       Supplier<Charge> c = inTurn(charges);
       Supplier<Reversal> r = inTurn(reversals);
       Supplier<Boolean> s = inTurn(statusWorks);
@@ -202,7 +229,7 @@ class MoneyPropertyIT {
         case Pay p -> pay(p);
         case Webhook h -> webhook(h);
         case Refund r -> refund(r);
-        case TimePasses t -> pass(t.seconds());
+        case TimePasses t -> env.pass(t.seconds());
         case Job j -> job(j);
       }
     }
@@ -265,6 +292,7 @@ class MoneyPropertyIT {
         case SWEEP -> mayDie(sweeper::runOnce);
         case REVERSE -> mayDie(reverser::runOnce);
         case REFUND -> mayDie(refunder::runOnce);
+        case FOLLOW_UP -> mayDie(followUp::runOnce);
         case EVERYTHING_AT_ONCE -> {
           List<Runnable> all = new ArrayList<>();
           for (int i = 0; i < 2; i++) {
@@ -272,6 +300,7 @@ class MoneyPropertyIT {
             all.add(sweeper::runOnce);
             all.add(reverser::runOnce);
             all.add(refunder::runOnce);
+            all.add(followUp::runOnce);
             all.add(() -> truths().forEach(t -> deliver(t, false)));
           }
           try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -297,23 +326,6 @@ class MoneyPropertyIT {
       }
     }
 
-    /** Moves everything in the database into the past, which is the same as waiting. */
-    void pass(int seconds) {
-      String s = " - make_interval(secs => " + seconds + ")";
-      env.jdbc.update(
-          "UPDATE payments SET updated_at = updated_at"
-              + s
-              + ", resolve_deadline = resolve_deadline"
-              + s);
-      env.jdbc.update(
-          "UPDATE payment_attempts SET created_at = created_at"
-              + s
-              + ", next_check_at = next_check_at"
-              + s);
-      env.jdbc.update("UPDATE reversals SET next_try_at = next_try_at" + s);
-      env.jdbc.update("UPDATE refunds SET next_try_at = next_try_at" + s);
-    }
-
     /**
      * Every promised charge happens and every webhook arrives, but late: the workers go first, so
      * that they cannot rely on a webhook to correct them. The gateways recover only after a few
@@ -322,8 +334,9 @@ class MoneyPropertyIT {
     void calmDown() throws Exception {
       for (int round = 0; round < 40; round++) {
         if (round == 4) gateways.forEach(TruthfulGateway::heal);
-        pass(400); // longer than every backoff, lease and recheck
-        for (Job j : List.of(Job.SWEEP, Job.RESOLVE, Job.REVERSE, Job.REFUND)) job(j);
+        env.pass(400); // longer than every backoff, lease and recheck
+        for (Job j : List.of(Job.SWEEP, Job.RESOLVE, Job.FOLLOW_UP, Job.REVERSE, Job.REFUND))
+          job(j);
         for (Truth t : truths()) {
           if (t.willChargeLater()) t.charged = true;
           deliver(t, false);

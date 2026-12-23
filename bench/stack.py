@@ -80,7 +80,7 @@ class Stack:
         self.settle()
         # The ledger refuses TRUNCATE, so triggers are switched off for this one session.
         self.sql("""SET session_replication_role = replica;
-            TRUNCATE merchant_webhooks, payments, payment_attempts, refunds, reversals, routing_decisions, idempotency_keys, outbox_events,
+            TRUNCATE gateway_refusals, gateway_evidence_since, merchant_webhooks, payments, payment_attempts, refunds, reversals, routing_decisions, idempotency_keys, outbox_events,
               inbound_webhook_events, ledger_journals, ledger_entries, settlement_files, recon_runs, recon_exceptions""")
         self.compose("exec", "-T", "redis", "redis-cli", "FLUSHALL")
 

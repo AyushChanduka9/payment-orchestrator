@@ -36,4 +36,10 @@ SELECT 'resolving without an unknown attempt', p.id::text FROM payments p
 UNION ALL
 -- The sweeper continues these after 15 s.
 SELECT 'payment stopped moving', p.id::text FROM payments p
- WHERE p.state IN ('created', 'routing', 'attempt_pending') AND p.updated_at < now() - interval '2 minutes';
+ WHERE p.state IN ('created', 'routing', 'attempt_pending') AND p.updated_at < now() - interval '2 minutes'
+UNION ALL
+-- The central rule, with the failover wait (D-079): nobody goes elsewhere before the "no" is believed.
+SELECT 'moved on before the refusal was believed', r.attempt_id::text
+  FROM gateway_refusals r JOIN payment_attempts a ON a.id = r.attempt_id
+  JOIN payment_attempts n ON n.payment_id = a.payment_id AND n.attempt_no > a.attempt_no
+ WHERE r.believed_at IS NULL OR n.created_at < r.believed_at;

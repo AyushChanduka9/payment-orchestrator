@@ -33,9 +33,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * both follow the same failover rules.
  *
  * <p>Failover rules (spec, retry and failover policy): a hard decline stops; a definite soft
- * failure fails over at once; an unknown outcome is parked in {@code resolving} and NOT failed over
- * (the resolver does that only after the gateway confirms "not charged"); a config error takes the
- * gateway out of rotation and fails over. No database transaction is held across a gateway call.
+ * failure fails over at once, or after the wait of the {@link RefusalBook}; an unknown outcome is
+ * parked in {@code resolving} and NOT failed over (the resolver does that only after the gateway
+ * confirms "not charged"); a config error takes the gateway out of rotation and fails over. No
+ * database transaction is held across a gateway call.
  */
 public class PaymentDriver {
   private static final Logger log = LoggerFactory.getLogger(PaymentDriver.class);
@@ -216,7 +217,15 @@ public class PaymentDriver {
       case GatewayResult.Declined d ->
           new OutcomeReport(AttemptOutcome.DECLINED, null, null, d.code(), "api");
       case GatewayResult.Failed f ->
-          new OutcomeReport(AttemptOutcome.FAILED, null, null, f.code(), "api");
+          new OutcomeReport(
+              AttemptOutcome.FAILED,
+              null,
+              null,
+              f.code(),
+              "api",
+              f.kind() == GatewayResult.Failed.Kind.CONFIG
+                  ? OutcomeReport.Refusal.NOT_ACCEPTED
+                  : OutcomeReport.Refusal.REFUSED);
       case GatewayResult.Unknown u ->
           new OutcomeReport(AttemptOutcome.UNKNOWN, null, null, u.reason(), "api");
     };

@@ -18,6 +18,7 @@ import dev.payorch.engine.OutcomeApplier;
 import dev.payorch.engine.PaymentDriver;
 import dev.payorch.engine.PaymentRepository;
 import dev.payorch.engine.RealSecrets;
+import dev.payorch.engine.RefusalBook;
 import dev.payorch.engine.RoutingConfiguration;
 import dev.payorch.gateway.SimulatedGatewayClient;
 import dev.payorch.routing.BreakerGatewayHealth;
@@ -124,9 +125,10 @@ class AppConfig {
       JdbcTemplate jdbc,
       TransactionTemplate tx,
       EngineMetrics metrics,
+      RefusalBook refusals,
       @Value("${payorch.resolution.deadline:60s}") Duration deadline,
       @Value("${payorch.resolution.first-check-delay:1s}") Duration firstCheck) {
-    return new JdbcOutcomeApplier(jdbc, tx, metrics, deadline, firstCheck);
+    return new JdbcOutcomeApplier(jdbc, tx, metrics, refusals, deadline, firstCheck);
   }
 
   /** Every outbound call has explicit connect and read timeouts. */

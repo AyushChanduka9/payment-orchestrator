@@ -15,6 +15,10 @@ x-java-service: &java-service
     PAYORCH_ADMIN_KEY: ${ADMIN_KEY:-admin_key_dev}
     # static, success-rate or cost-aware
     PAYORCH_ROUTING_STRATEGY: ${ROUTING_STRATEGY:-success-rate}
+    # How long a gateway's "not charged" must stand before we try another one: off, fixed, learned (D-079)
+    PAYORCH_FAILOVER_WAIT: ${FAILOVER_WAIT:-off}
+    PAYORCH_FAILOVER_FIXED_WAIT: ${FAILOVER_FIXED_WAIT:-0}
+    PAYORCH_FAILOVER_FOLLOW_UP: ${FAILOVER_FOLLOW_UP:-60,180,600}
     # `make up-observability` sets this to otlp and starts Tempo. The agent adds trace_id to logs
     # either way.
     OTEL_TRACES_EXPORTER: ${TRACES_EXPORTER:-none}

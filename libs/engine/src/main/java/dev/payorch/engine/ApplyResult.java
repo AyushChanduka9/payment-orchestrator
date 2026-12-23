@@ -8,6 +8,8 @@ public record ApplyResult(Kind kind, PaymentState paymentState, String detail) {
     APPLIED,
     /** Already known, nothing changed. */
     DUPLICATE,
+    /** "Not charged", but this gateway's word is not good enough yet: we wait and ask again. */
+    DOUBTED,
     /** Contradicts what is recorded; nothing changed. */
     CONFLICT,
     /** A charge we had recorded as not charged turned out to be real: a reversal was scheduled. */
