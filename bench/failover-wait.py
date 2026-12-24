@@ -1,12 +1,14 @@
 """How long should a gateway's "not charged" stand before another gateway is tried? (D-079)
 
-  python bench/failover-wait.py                     three seeds, four policies (~2.5 hours)
-  python bench/failover-wait.py 42                  one seed (~50 min)
+  python bench/failover-wait.py                     three seeds, four policies (~3.5 hours)
+  python bench/failover-wait.py 42                  one seed (~75 min)
   python bench/failover-wait.py --smoke             two policies, 60 seconds of traffic; checks the script, not the engine
 
 Policies: believe at once, wait 5 s, wait 30 s, learn the wait. They meet the same customers with the
-same luck (the simulator decides from seed, gateway and reference). Two stacks run side by side, with
-Postgres in memory; four would overload the laptop and measure that instead.
+same luck (the simulator decides from seed, gateway and reference). Postgres is in memory. The two
+fixed waits run side by side, the other two alone: together those overloaded the laptop, and the
+engine refused payments (503). A run with refused requests misses customers, so it is repeated alone,
+whatever it measured, and the rejected attempt stays in the result file.
 
 Each gateway is first choice for one payment method, with static routing, so that all three collect
 evidence. Whether a customer was charged twice comes from the simulator's own records, not from us.
@@ -25,7 +27,8 @@ from stack import GATEWAYS, ROOT, Stack, facts, http, save
 POLICIES = {"at-once": ("fixed", 0), "wait-5": ("fixed", 5), "wait-30": ("fixed", 30), "learned": ("learned", 0)}
 SMOKE = "--smoke" in sys.argv
 SEEDS = [int(a) for a in sys.argv[1:] if a.isdigit()] or ([42] if SMOKE else [42, 43, 44])
-PAIRS = [("wait-5", "learned")] if SMOKE else [("at-once", "learned"), ("wait-5", "wait-30")]
+PAIRS = [("wait-5", "learned")] if SMOKE else [("at-once",), ("learned",), ("wait-5", "wait-30")]
+MAX_REPEATS = 2
 SCENARIO = "change-of-mind"
 SPEC = json.loads((ROOT / f"bench/scenarios/{SCENARIO}.json").read_text("utf8"))
 CHANGE = SPEC["timeline"][0]["atSec"]
@@ -127,15 +130,29 @@ def one(policy, seed, offset):
         stack.down()
 
 
+def complete(policy, seed, first):
+    """Repeats a run that lost requests. The rule looks only at the errors, never at the result."""
+    result, rejected = first, []
+    while result["request_errors"] and len(rejected) < MAX_REPEATS:
+        print(f"  seed {seed} {policy}: {result['request_errors']} requests lost, repeating it alone", flush=True)
+        rejected.append(result)
+        result = one(policy, seed, 23000)
+    return result, rejected
+
+
 bad = 0
 for seed in SEEDS:
     began = time.time()
-    runs = []
+    runs, rejected = [], []
     for pair in PAIRS:
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
-            runs += pool.map(lambda x: one(x[1], seed, 23000 + 1000 * x[0]), enumerate(pair))
+            firsts = list(pool.map(lambda x: one(x[1], seed, 23000 + 1000 * x[0]), enumerate(pair)))
+        for policy, first in zip(pair, firsts):
+            run, lost = complete(policy, seed, first)
+            runs.append(run)
+            rejected += lost
     bad += sum(r["invariant_violations"] != 0 or r["request_errors"] != 0 for r in runs)
     name = "smoke" if SMOKE else f"{SCENARIO}-{seed}"
-    save(f"../phase12/{name}.json", {**facts(), "minutes": round((time.time() - began) / 60, 1), "runs": runs})
+    save(f"../phase12/{name}.json", {**facts(), "minutes": round((time.time() - began) / 60, 1), "runs": runs, "rejected_runs": rejected})
 print(f"runs with violations or request errors: {bad}")
 sys.exit(1 if bad else 0)

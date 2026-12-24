@@ -43,8 +43,9 @@ def overall():
             for p in POLICIES if (rs := runs(p))]
     head = ["Policy", "Double charges per 1,000 failovers", "Customers charged twice, per seed", "Wait median s", "Wait p95 s",
             "Final success, per seed", "Late charges caught in the wait", "Invariant violations"]
-    f = FILES[0]
-    return table(head, rows) + f"\n\n`{f['command']}`, commit {', '.join(sorted({'`' + x['commit'] + '`' for x in FILES}))}, {f['date'][:10]}"
+    days = sorted({f["date"][:10] for f in FILES})
+    commits = ", ".join(sorted({f"`{f['commit']}`" for f in FILES}))
+    return table(head, rows) + f"\n\n`python bench/failover-wait.py`, commit {commits}, {' and '.join(days)}"
 
 
 def by_gateway():

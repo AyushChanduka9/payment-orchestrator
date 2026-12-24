@@ -1,0 +1,790 @@
+{
+ "commit": "83195a1",
+ "date": "2026-12-24T11:22Z",
+ "hardware": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 12 threads; Docker: 12 CPUs, 7.6 GB",
+ "command": "python bench/failover-wait.py 43 44",
+ "minutes": 50.7,
+ "runs": [
+  {
+   "policy": "at-once",
+   "seed": 43,
+   "request_errors": 683,
+   "invariant_violations": 0,
+   "payments": 47363,
+   "success_rate": 0.98917,
+   "states": {
+    "captured": 46850,
+    "failed": 513
+   },
+   "seconds_to_capture_p95": 3.3,
+   "customers_charged_twice": 460,
+   "reversals": {
+    "late_success done": "68",
+    "double_charge done": "444"
+   },
+   "all": {
+    "refusals": 13556,
+    "failovers": 13043,
+    "double_charges": 463,
+    "double_charges_per_1000_failovers": 35.5,
+    "charged_during_the_wait": 16,
+    "wait_median": 0.0,
+    "wait_p95": 0.0
+   },
+   "per_gateway": {
+    "alpha": {
+     "refusals": 5143,
+     "failovers": 5143,
+     "double_charges": 106,
+     "double_charges_per_1000_failovers": 20.6,
+     "charged_during_the_wait": 0,
+     "wait_median": 0.0,
+     "wait_p95": 0.0
+    },
+    "beta": {
+     "refusals": 4529,
+     "failovers": 4353,
+     "double_charges": 288,
+     "double_charges_per_1000_failovers": 66.2,
+     "charged_during_the_wait": 13,
+     "wait_median": 0.0,
+     "wait_p95": 0.0
+    },
+    "gamma": {
+     "refusals": 3884,
+     "failovers": 3547,
+     "double_charges": 69,
+     "double_charges_per_1000_failovers": 19.5,
+     "charged_during_the_wait": 3,
+     "wait_median": 0.0,
+     "wait_p95": 0.0
+    }
+   },
+   "per_phase": {
+    "learning": {
+     "alpha": {
+      "refusals": 1645,
+      "failovers": 1645,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 0,
+      "wait_median": 0.0,
+      "wait_p95": 0.0
+     },
+     "beta": {
+      "refusals": 1461,
+      "failovers": 1408,
+      "double_charges": 95,
+      "double_charges_per_1000_failovers": 67.5,
+      "charged_during_the_wait": 1,
+      "wait_median": 0.0,
+      "wait_p95": 0.0
+     },
+     "gamma": {
+      "refusals": 1243,
+      "failovers": 1132,
+      "double_charges": 20,
+      "double_charges_per_1000_failovers": 17.7,
+      "charged_during_the_wait": 0,
+      "wait_median": 0.0,
+      "wait_p95": 0.0
+     }
+    },
+    "learned": {
+     "alpha": {
+      "refusals": 1734,
+      "failovers": 1734,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 0,
+      "wait_median": 0.0,
+      "wait_p95": 0.0
+     },
+     "beta": {
+      "refusals": 1532,
+      "failovers": 1462,
+      "double_charges": 102,
+      "double_charges_per_1000_failovers": 69.8,
+      "charged_during_the_wait": 8,
+      "wait_median": 0.0,
+      "wait_p95": 0.0
+     },
+     "gamma": {
+      "refusals": 1303,
+      "failovers": 1187,
+      "double_charges": 27,
+      "double_charges_per_1000_failovers": 22.7,
+      "charged_during_the_wait": 1,
+      "wait_median": 0.0,
+      "wait_p95": 0.0
+     }
+    },
+    "after_alpha_changed": {
+     "alpha": {
+      "refusals": 1764,
+      "failovers": 1764,
+      "double_charges": 106,
+      "double_charges_per_1000_failovers": 60.1,
+      "charged_during_the_wait": 0,
+      "wait_median": 0.0,
+      "wait_p95": 0.0
+     },
+     "beta": {
+      "refusals": 1536,
+      "failovers": 1483,
+      "double_charges": 91,
+      "double_charges_per_1000_failovers": 61.4,
+      "charged_during_the_wait": 4,
+      "wait_median": 0.0,
+      "wait_p95": 0.0
+     },
+     "gamma": {
+      "refusals": 1338,
+      "failovers": 1228,
+      "double_charges": 22,
+      "double_charges_per_1000_failovers": 17.9,
+      "charged_during_the_wait": 2,
+      "wait_median": 0.0,
+      "wait_p95": 0.0
+     }
+    }
+   }
+  },
+  {
+   "policy": "learned",
+   "seed": 43,
+   "request_errors": 469,
+   "invariant_violations": 0,
+   "payments": 47577,
+   "success_rate": 0.98993,
+   "states": {
+    "captured": 47098,
+    "failed": 479
+   },
+   "seconds_to_capture_p95": 35.8,
+   "customers_charged_twice": 7,
+   "reversals": {
+    "double_charge done": "6",
+    "late_success done": "3"
+   },
+   "all": {
+    "refusals": 13486,
+    "failovers": 12519,
+    "double_charges": 8,
+    "double_charges_per_1000_failovers": 0.6,
+    "charged_during_the_wait": 488,
+    "wait_median": 30.0,
+    "wait_p95": 33.8
+   },
+   "per_gateway": {
+    "alpha": {
+     "refusals": 5099,
+     "failovers": 4977,
+     "double_charges": 6,
+     "double_charges_per_1000_failovers": 1.2,
+     "charged_during_the_wait": 108,
+     "wait_median": 20.1,
+     "wait_p95": 33.7
+    },
+    "beta": {
+     "refusals": 4519,
+     "failovers": 4057,
+     "double_charges": 0,
+     "double_charges_per_1000_failovers": 0.0,
+     "charged_during_the_wait": 308,
+     "wait_median": 20.2,
+     "wait_p95": 33.7
+    },
+    "gamma": {
+     "refusals": 3868,
+     "failovers": 3485,
+     "double_charges": 2,
+     "double_charges_per_1000_failovers": 0.6,
+     "charged_during_the_wait": 72,
+     "wait_median": 30.1,
+     "wait_p95": 34.0
+    }
+   },
+   "per_phase": {
+    "learning": {
+     "alpha": {
+      "refusals": 1621,
+      "failovers": 1621,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 0,
+      "wait_median": 30.1,
+      "wait_p95": 36.6
+     },
+     "beta": {
+      "refusals": 1471,
+      "failovers": 1331,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 95,
+      "wait_median": 30.1,
+      "wait_p95": 37.9
+     },
+     "gamma": {
+      "refusals": 1244,
+      "failovers": 1121,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 20,
+      "wait_median": 30.2,
+      "wait_p95": 39.5
+     }
+    },
+    "learned": {
+     "alpha": {
+      "refusals": 1704,
+      "failovers": 1690,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 0,
+      "wait_median": 0.0,
+      "wait_p95": 30.2
+     },
+     "beta": {
+      "refusals": 1526,
+      "failovers": 1355,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 110,
+      "wait_median": 20.2,
+      "wait_p95": 30.2
+     },
+     "gamma": {
+      "refusals": 1298,
+      "failovers": 1159,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 28,
+      "wait_median": 30.1,
+      "wait_p95": 30.5
+     }
+    },
+    "after_alpha_changed": {
+     "alpha": {
+      "refusals": 1774,
+      "failovers": 1666,
+      "double_charges": 6,
+      "double_charges_per_1000_failovers": 3.6,
+      "charged_during_the_wait": 108,
+      "wait_median": 30.0,
+      "wait_p95": 30.5
+     },
+     "beta": {
+      "refusals": 1522,
+      "failovers": 1371,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 103,
+      "wait_median": 20.2,
+      "wait_p95": 30.2
+     },
+     "gamma": {
+      "refusals": 1325,
+      "failovers": 1205,
+      "double_charges": 2,
+      "double_charges_per_1000_failovers": 1.7,
+      "charged_during_the_wait": 24,
+      "wait_median": 30.1,
+      "wait_p95": 31.2
+     }
+    }
+   },
+   "chosen_waits": {
+    "gamma refused": [
+     {
+      "from_second": 1,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 1011,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 1011,
+      "wait": 30,
+      "why": "proven"
+     },
+     {
+      "from_second": 1011,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 1012,
+      "wait": 30,
+      "why": "proven"
+     },
+     {
+      "from_second": 1013,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 1076,
+      "wait": 30,
+      "why": "proven"
+     },
+     {
+      "from_second": 1102,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 1102,
+      "wait": 30,
+      "why": "proven"
+     },
+     {
+      "from_second": 1102,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 1134,
+      "wait": 30,
+      "why": "proven"
+     },
+     {
+      "from_second": 1192,
+      "wait": 20,
+      "why": "proven"
+     }
+    ],
+    "alpha refused": [
+     {
+      "from_second": 1,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 241,
+      "wait": 0,
+      "why": "proven"
+     },
+     {
+      "from_second": 241,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 242,
+      "wait": 0,
+      "why": "proven"
+     },
+     {
+      "from_second": 242,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 243,
+      "wait": 0,
+      "why": "proven"
+     },
+     {
+      "from_second": 824,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 825,
+      "wait": 0,
+      "why": "proven"
+     },
+     {
+      "from_second": 825,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 1015,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 1016,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 1016,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 1017,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 1017,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 1018,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 1018,
+      "wait": 20,
+      "why": "proven"
+     }
+    ],
+    "beta refused": [
+     {
+      "from_second": 2,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 252,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 253,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 254,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 254,
+      "wait": 30,
+      "why": "too_little_evidence"
+     },
+     {
+      "from_second": 254,
+      "wait": 20,
+      "why": "proven"
+     },
+     {
+      "from_second": 1176,
+      "wait": 10,
+      "why": "proven"
+     }
+    ],
+    "gamma not_found": [
+     {
+      "from_second": 8,
+      "wait": 30,
+      "why": "too_little_evidence"
+     }
+    ],
+    "beta not_found": [
+     {
+      "from_second": 11,
+      "wait": 30,
+      "why": "too_little_evidence"
+     }
+    ],
+    "alpha not_found": [
+     {
+      "from_second": 11,
+      "wait": 30,
+      "why": "too_little_evidence"
+     }
+    ]
+   }
+  },
+  {
+   "policy": "wait-5",
+   "seed": 43,
+   "request_errors": 0,
+   "invariant_violations": 0,
+   "payments": 48046,
+   "success_rate": 0.98993,
+   "states": {
+    "captured": 47562,
+    "failed": 484
+   },
+   "seconds_to_capture_p95": 11.0,
+   "customers_charged_twice": 153,
+   "reversals": {
+    "late_success done": "30",
+    "double_charge done": "138"
+   },
+   "all": {
+    "refusals": 13691,
+    "failovers": 12848,
+    "double_charges": 156,
+    "double_charges_per_1000_failovers": 12.1,
+    "charged_during_the_wait": 364,
+    "wait_median": 5.1,
+    "wait_p95": 5.4
+   },
+   "per_gateway": {
+    "alpha": {
+     "refusals": 5178,
+     "failovers": 5115,
+     "double_charges": 50,
+     "double_charges_per_1000_failovers": 9.8,
+     "charged_during_the_wait": 63,
+     "wait_median": 5.1,
+     "wait_p95": 5.4
+    },
+    "beta": {
+     "refusals": 4597,
+     "failovers": 4138,
+     "double_charges": 38,
+     "double_charges_per_1000_failovers": 9.2,
+     "charged_during_the_wait": 297,
+     "wait_median": 5.1,
+     "wait_p95": 5.4
+    },
+    "gamma": {
+     "refusals": 3916,
+     "failovers": 3595,
+     "double_charges": 68,
+     "double_charges_per_1000_failovers": 18.9,
+     "charged_during_the_wait": 4,
+     "wait_median": 5.1,
+     "wait_p95": 5.4
+    }
+   },
+   "per_phase": {
+    "learning": {
+     "alpha": {
+      "refusals": 1709,
+      "failovers": 1709,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 0,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     },
+     "beta": {
+      "refusals": 1535,
+      "failovers": 1380,
+      "double_charges": 11,
+      "double_charges_per_1000_failovers": 8.0,
+      "charged_during_the_wait": 105,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     },
+     "gamma": {
+      "refusals": 1289,
+      "failovers": 1182,
+      "double_charges": 20,
+      "double_charges_per_1000_failovers": 16.9,
+      "charged_during_the_wait": 0,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     }
+    },
+    "learned": {
+     "alpha": {
+      "refusals": 1712,
+      "failovers": 1712,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 0,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     },
+     "beta": {
+      "refusals": 1529,
+      "failovers": 1367,
+      "double_charges": 15,
+      "double_charges_per_1000_failovers": 11.0,
+      "charged_during_the_wait": 98,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     },
+     "gamma": {
+      "refusals": 1300,
+      "failovers": 1185,
+      "double_charges": 26,
+      "double_charges_per_1000_failovers": 21.9,
+      "charged_during_the_wait": 2,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     }
+    },
+    "after_alpha_changed": {
+     "alpha": {
+      "refusals": 1757,
+      "failovers": 1694,
+      "double_charges": 50,
+      "double_charges_per_1000_failovers": 29.5,
+      "charged_during_the_wait": 63,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     },
+     "beta": {
+      "refusals": 1533,
+      "failovers": 1391,
+      "double_charges": 12,
+      "double_charges_per_1000_failovers": 8.6,
+      "charged_during_the_wait": 94,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     },
+     "gamma": {
+      "refusals": 1327,
+      "failovers": 1228,
+      "double_charges": 22,
+      "double_charges_per_1000_failovers": 17.9,
+      "charged_during_the_wait": 2,
+      "wait_median": 5.1,
+      "wait_p95": 5.4
+     }
+    }
+   }
+  },
+  {
+   "policy": "wait-30",
+   "seed": 43,
+   "request_errors": 0,
+   "invariant_violations": 0,
+   "payments": 48046,
+   "success_rate": 0.99026,
+   "states": {
+    "captured": 47578,
+    "failed": 468
+   },
+   "seconds_to_capture_p95": 36.0,
+   "customers_charged_twice": 0,
+   "reversals": {},
+   "all": {
+    "refusals": 13646,
+    "failovers": 12654,
+    "double_charges": 0,
+    "double_charges_per_1000_failovers": 0.0,
+    "charged_during_the_wait": 524,
+    "wait_median": 30.1,
+    "wait_p95": 30.5
+   },
+   "per_gateway": {
+    "alpha": {
+     "refusals": 5158,
+     "failovers": 5038,
+     "double_charges": 0,
+     "double_charges_per_1000_failovers": 0.0,
+     "charged_during_the_wait": 120,
+     "wait_median": 30.1,
+     "wait_p95": 30.5
+    },
+    "beta": {
+     "refusals": 4579,
+     "failovers": 4092,
+     "double_charges": 0,
+     "double_charges_per_1000_failovers": 0.0,
+     "charged_during_the_wait": 330,
+     "wait_median": 30.1,
+     "wait_p95": 30.5
+    },
+    "gamma": {
+     "refusals": 3909,
+     "failovers": 3524,
+     "double_charges": 0,
+     "double_charges_per_1000_failovers": 0.0,
+     "charged_during_the_wait": 74,
+     "wait_median": 30.1,
+     "wait_p95": 30.6
+    }
+   },
+   "per_phase": {
+    "learning": {
+     "alpha": {
+      "refusals": 1671,
+      "failovers": 1671,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 0,
+      "wait_median": 30.1,
+      "wait_p95": 30.4
+     },
+     "beta": {
+      "refusals": 1507,
+      "failovers": 1352,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 116,
+      "wait_median": 30.1,
+      "wait_p95": 30.4
+     },
+     "gamma": {
+      "refusals": 1277,
+      "failovers": 1161,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 21,
+      "wait_median": 30.1,
+      "wait_p95": 30.5
+     }
+    },
+    "learned": {
+     "alpha": {
+      "refusals": 1706,
+      "failovers": 1706,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 0,
+      "wait_median": 30.1,
+      "wait_p95": 30.5
+     },
+     "beta": {
+      "refusals": 1525,
+      "failovers": 1351,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 110,
+      "wait_median": 30.1,
+      "wait_p95": 30.5
+     },
+     "gamma": {
+      "refusals": 1299,
+      "failovers": 1159,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 28,
+      "wait_median": 30.1,
+      "wait_p95": 30.5
+     }
+    },
+    "after_alpha_changed": {
+     "alpha": {
+      "refusals": 1781,
+      "failovers": 1661,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 120,
+      "wait_median": 30.1,
+      "wait_p95": 31.0
+     },
+     "beta": {
+      "refusals": 1547,
+      "failovers": 1389,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 104,
+      "wait_median": 30.1,
+      "wait_p95": 31.0
+     },
+     "gamma": {
+      "refusals": 1330,
+      "failovers": 1204,
+      "double_charges": 0,
+      "double_charges_per_1000_failovers": 0.0,
+      "charged_during_the_wait": 25,
+      "wait_median": 30.1,
+      "wait_p95": 31.0
+     }
+    }
+   }
+  }
+ ]
+}
