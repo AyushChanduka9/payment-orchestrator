@@ -10,7 +10,10 @@ SIM=${SIM:-http://localhost:4000}
 KEY=${KEY:-test_key_dev_merchant_1}
 fails=0
 psql() { docker compose exec -T postgres psql -U payorch -d payorch -At -c "$1"; }
-sim_reset() { curl -s -X POST "$SIM/sim/reset?seed=${1:-7}" -o /dev/null; }
+card_ok='{"successRate":1,"timeoutProb":0,"ghostProb":0}'
+# Every step starts with reliable gateways and then breaks only what it wants to test. With the normal
+# failure rates, about one run in five failed by chance: the luck depends on the reference, which contains $$.
+sim_reset() { curl -s -X POST "$SIM/sim/reset?seed=${1:-7}" -o /dev/null; patch alpha "$card_ok"; patch beta "$card_ok"; }
 # patch GATEWAY 'JSON for methods.card' [webhook-json]
 patch() {
   local gw=$1 card=$2 hook=${3:-}
@@ -43,7 +46,6 @@ ref=sys.argv[1]
 print(sum(1 for l in sys.stdin if l.strip() and json.loads(l).get('reference')==ref and json.loads(l).get('trueState')=='succeeded'))" "$1"
 }
 expect() { if [ "$2" = "$3" ]; then echo "  PASS $1"; else echo "  FAIL $1 (got '$2', want '$3')"; fails=$((fails+1)); fi; }
-card_ok='{"successRate":1,"timeoutProb":0,"ghostProb":0}'
 
 echo "== 1. baseline: alpha healthy"
 sim_reset; id=$(pay "e2e-base-$$" | cut -d' ' -f2)
