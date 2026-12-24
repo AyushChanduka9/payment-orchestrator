@@ -547,6 +547,7 @@ The project is done when every box below is ticked and the headline numbers are 
 - Built a Java 21 / Spring Boot payment orchestration engine routing across 3 gateways with Thompson-sampling success-rate routing; raised success rate from 65% to 95% during a simulated gateway degradation.
 - Designed timeout-safe failover with two-level idempotency and status resolution, with zero double charges across 280,000+ simulated payments and automatic reversal of late successes.
 - Sustained 100 payments/s at 210 ms p99 (excluding gateway time) on a single laptop, with OpenTelemetry tracing and a live routing dashboard; wrote Terraform for AWS ECS and a GitHub Actions pipeline. (Say "deployed on AWS" only after it has been.)
+- Designed trust-aware failover that learns from each gateway's record how long a refusal must stand before another gateway is tried; cut double charges from 36.1 to 0.5 per 1,000 failovers in a simulation with gateways that charge after refusing (144,000 payments per policy; always waiting 30 s was safer still, see RESULTS.md section 9).
 
 ## Instructions for Claude Code
 

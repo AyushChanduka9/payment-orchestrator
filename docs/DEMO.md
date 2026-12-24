@@ -19,6 +19,14 @@ Open `/checkout`, choose **Charged, but the answer gets lost** and pay. "The gat
 
 Then **The gateway says no, then charges anyway**: "Here two charges really happen, and no engine can prevent it. It has to notice and send one back."
 
+## The part that is mine: when is a "no" final?
+
+Start the stack with the learned wait switched on (PowerShell: `$env:FAILOVER_WAIT='learned'` before `make up-observability`).
+
+1. `/checkout`, choose **The gateway says no, then charges anyway** and pay. "Same card as before. This time the engine does not believe the 'no' yet. It has no record of this gateway, so it waits as long as it can and keeps asking. The charge appears, and the customer has paid once. Nothing to send back."
+2. `/health`, the panel about trust. "This is each gateway's record: how often it refused, and how often it charged after all. A gateway has to earn a short wait: 598 clean refusals for a limit of 1 in 200."
+3. "I measured it: 36 double charges per 1,000 failovers without the wait, 0.5 with it. Always waiting 30 seconds is even safer. Learning is for the gateways that do not deserve that."
+
 ## If they ask for more
 
 - **"What if I kill it?"** `make chaos` does that, seven ways.

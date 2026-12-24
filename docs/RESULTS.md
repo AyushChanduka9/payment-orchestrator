@@ -6,7 +6,7 @@ Every number here was measured, by one command, from committed code. The raw fil
 
 **Two commits:** sections 5 to 8 were measured before the cloud work (merchant webhooks, restricted database user), sections 1 to 4 after it. Each table names its commit.
 
-**To repeat everything:** `make bench`, about three hours. Timing-dependent numbers will differ a little. How each measurement works and what it cannot say: [D-066](DECISIONS.md).
+**To repeat everything:** `make bench`, about three hours. Section 9 has its own script, `python bench/failover-wait.py` (about 3.5 hours; raw files in [bench/results/phase12](../bench/results/phase12)). Timing-dependent numbers will differ a little. How each measurement works and what it cannot say: [D-066](DECISIONS.md).
 
 **In short**
 
@@ -15,6 +15,7 @@ Every number here was measured, by one command, from committed code. The raw fil
 - 283,782 payments in ten scenario runs, about 5,600 of them with an uncertain charge: no invariant violation.
 - 100 payments a second for five minutes with a p99 of 210 ms of our own time. **The planned 100 ms was not reached.**
 - **Routing stays under 5 ms at p99 only at 40 payments a second**, not at higher load.
+- When gateways take back a "no", learning how long to wait cuts double charges from 36.1 to 0.5 per 1,000 failovers. **Always waiting 30 seconds is even safer (1 in 37,434)**; learning is faster only for gateways that have earned it.
 
 ## 1. Does smart routing help when a gateway goes bad?
 
@@ -215,3 +216,101 @@ Median of three runs at 80/s (lowest to highest):
 <!-- /costs -->
 
 The ledger triggers cost nothing that can be measured here: the ranges overlap. The tracing agent costs roughly a seventh of the API's CPU. Its effect on the median time is a few milliseconds, close to the difference between two identical runs.
+
+## 9. How long should a gateway's "no" stand?
+
+Gateways can say "not charged" and charge later. Four policies met the same customers with the same luck: believe the "no" at once, wait 5 s, wait 30 s, or learn the wait from each gateway's record ([D-079](DECISIONS.md)). 40 payments a second for 20 minutes, three seeds.
+
+**The rates are invented**, so this compares the policies; it says nothing about real gateways:
+
+- **alpha** never takes back a "no", until second 800. Then 8% of its refusals become a charge, half of them within 6 s.
+- **beta**: 8%, half of them within 3.5 s.
+- **gamma**: 2%, half of them only after 14 s.
+
+Each gateway is first choice for one payment method, with fixed routing, so that all three collect evidence. "Double charge" comes from the simulator's own records: a customer whom two gateways really charged, before we send one charge back. A refusal counts as kept after 1 minute here instead of 10, so that learning fits into a run.
+
+<!-- wait-overall -->
+
+| Policy | Double charges per 1,000 failovers | Customers charged twice, per seed | Wait median s | Wait p95 s | Final success, per seed | Late charges caught in the wait | Invariant violations |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| believe at once | 36.1 (1414 of 39,217) | 460 / 470 / 476 | 0.0 | 0.0 | 98.74% / 98.92% / 98.88% | 55 | 0 |
+| wait 5 s | 12.3 (468 of 38,046) | 149 / 155 / 160 | 5.1 | 5.4 | 98.89% / 98.99% / 99.02% | 1085 | 0 |
+| wait 30 s | 0.0 (1 of 37,434) | 1 / 0 / 0 | 30.1 | 30.5 | 98.92% / 99.03% / 99.06% | 1595 | 0 |
+| learned | 0.5 (20 of 37,433) | 6 / 6 / 7 | 30.0 | 30.4 | 98.93% / 98.99% / 99.02% | 1567 | 0 |
+
+`python bench/failover-wait.py`, commit `83195a1`, 2026-12-23 and 2026-12-24
+
+<!-- /wait-overall -->
+
+- **Believing a "no" at once is the expensive choice here:** about 36 double charges per 1,000 failovers. Waiting 5 seconds for everybody removes two thirds of them.
+- **The learned wait leaves 20 double charges in 37,433 failovers, but a fixed 30 seconds leaves 1.** On safety alone, the simple rule wins.
+- **The median wait of the learned policy is still 30 seconds.** Every gateway starts there, and gamma mostly stays there.
+- Waiting does not cost successful payments in this model. That is a limit of the model: simulated customers never give up.
+
+Double charges per 1,000 failovers, and the median wait before the failover, by gateway and part of the run:
+
+<!-- wait-gateways -->
+
+| Policy | Gateway | 0 to 400 s | 400 to 800 s | after 800 s (alpha changed) |
+| --- | --- | --- | --- | --- |
+| believe at once | alpha | 0.0 (0 of 5,110), 0.0 s | 0.0 (0 of 5,260), 0.0 s | 65.5 (350 of 5,341), 0.0 s |
+| wait 5 s | alpha | 0.0 (0 of 5,054), 5.1 s | 0.0 (0 of 5,225), 5.1 s | 33.1 (169 of 5,104), 5.1 s |
+| wait 30 s | alpha | 0.0 (0 of 4,949), 30.1 s | 0.0 (0 of 5,186), 30.1 s | 0.0 (0 of 4,992), 30.1 s |
+| learned | alpha | 0.0 (0 of 4,977), 30.1 s | 0.0 (0 of 5,148), 0.0 s | 3.0 (15 of 4,976), 30.0 s |
+| believe at once | beta | 67.1 (288 of 4,293), 0.0 s | 63.6 (268 of 4,215), 0.0 s | 70.0 (306 of 4,370), 0.0 s |
+| wait 5 s | beta | 6.2 (25 of 4,002), 5.1 s | 13.1 (52 of 3,971), 5.1 s | 6.6 (27 of 4,070), 5.1 s |
+| wait 30 s | beta | 0.0 (0 of 3,922), 30.1 s | 0.0 (0 of 3,914), 30.1 s | 0.0 (0 of 4,057), 30.1 s |
+| learned | beta | 0.0 (0 of 3,975), 30.1 s | 0.0 (0 of 3,919), 10.2 s | 0.0 (0 of 4,024), 10.2 s |
+| believe at once | gamma | 17.7 (62 of 3,498), 0.0 s | 18.9 (66 of 3,493), 0.0 s | 20.3 (74 of 3,637), 0.0 s |
+| wait 5 s | gamma | 17.5 (61 of 3,494), 5.1 s | 17.7 (62 of 3,494), 5.1 s | 19.8 (72 of 3,632), 5.1 s |
+| wait 30 s | gamma | 0.0 (0 of 3,427), 30.1 s | 0.3 (1 of 3,436), 30.1 s | 0.0 (0 of 3,551), 30.1 s |
+| learned | gamma | 0.0 (0 of 3,426), 30.1 s | 0.6 (2 of 3,437), 30.1 s | 0.8 (3 of 3,551), 20.5 s |
+
+<!-- /wait-gateways -->
+
+This is where learning pays:
+
+- **alpha keeps its word, and earns a wait of 0 seconds** after about four minutes. A fixed rule makes these customers wait 30 seconds for nothing.
+- **beta earns 10 seconds** and has no double charge at all. A fixed 5 seconds is too short for it.
+- **gamma changes its mind late**, so 5 seconds hardly help and the learned wait stays at 20 to 30.
+- **When alpha changes at second 800, the learned policy pays for its trust:** 15 double charges in three runs, against 350 for believing at once and none for a fixed 30 seconds. It went back to 30 seconds 19 to 23 seconds after the change.
+
+In every cell the learned policy stayed below its limit of 5 per 1,000 (1 in 200). The highest value is 3.0.
+
+What the learned policy chose, and when:
+
+<!-- wait-chosen -->
+
+| Seed | Gateway and answer | Chosen wait over time |
+| --- | --- | --- |
+| 42 | alpha not found | 30 s from 10 s |
+| 42 | alpha refused | 30 s from 1 s, 0 s from 242 s, 30 s from 242 s, 0 s from 244 s, 30 s from 244 s, 0 s from 245 s, 30 s from 822 s, 20 s from 1033 s, 30 s from 1033 s, 20 s from 1033 s |
+| 42 | beta not found | 30 s from 7 s |
+| 42 | beta refused | 30 s from 1 s, 10 s from 265 s, 30 s from 265 s, 10 s from 265 s |
+| 42 | gamma not found | 30 s from 7 s |
+| 42 | gamma refused | 30 s from 1 s, 20 s from 828 s, 30 s from 875 s, 20 s from 1017 s, 30 s from 1018 s, 20 s from 1019 s, 30 s from 1019 s, 20 s from 1020 s, 30 s from 1021 s, 20 s from 1021 s, 30 s from 1021 s, 20 s from 1021 s, 30 s from 1022 s, 20 s from 1022 s |
+| 43 | alpha not found | 30 s from 10 s |
+| 43 | alpha refused | 30 s from 1 s, 0 s from 226 s, 30 s from 821 s, 0 s from 821 s, 30 s from 823 s, 20 s from 1016 s, 30 s from 1016 s, 20 s from 1016 s |
+| 43 | beta not found | 30 s from 10 s |
+| 43 | beta refused | 30 s from 2 s, 20 s from 236 s, 30 s from 237 s, 20 s from 237 s, 30 s from 238 s, 20 s from 238 s, 10 s from 339 s |
+| 43 | gamma not found | 30 s from 8 s |
+| 43 | gamma refused | 30 s from 1 s |
+| 44 | alpha not found | 30 s from 7 s |
+| 44 | alpha refused | 30 s from 2 s, 0 s from 237 s, 30 s from 819 s, 20 s from 995 s, 30 s from 996 s, 20 s from 996 s, 30 s from 996 s, 20 s from 997 s |
+| 44 | beta not found | 30 s from 6 s |
+| 44 | beta refused | 30 s from 2 s, 10 s from 251 s, 30 s from 252 s, 10 s from 253 s |
+| 44 | gamma not found | 30 s from 6 s |
+| 44 | gamma refused | 30 s from 1 s, 20 s from 279 s, 30 s from 279 s, 20 s from 280 s, 30 s from 281 s, 20 s from 281 s, 30 s from 282 s, 20 s from 283 s |
+
+<!-- /wait-chosen -->
+
+- **The choice can flicker.** Near the limit, one more refusal moves gamma from 20 to 30 seconds and back, several times within seconds. It does no harm, but a real product should wait before it changes its mind.
+- **"Not found" never earned a shorter wait.** It is a separate answer with its own record, and it was too rare to collect 598 clean cases.
+
+**What this does not show**
+
+- How often real gateways take back a refusal. The rates are ours, and other rates give other numbers.
+- How many customers leave while they wait. Without that, nobody can say which policy is best for a shop.
+- That the limit always holds. The record is checked again and again, and every look is another chance to be fooled: in a simulation with a gateway just above the limit, 100 looks accepted it at least once in 18.7% of the cases ([D-081](DECISIONS.md)).
+
+**Runs that were thrown away.** With two complete systems side by side, the laptop was sometimes too slow and the engine refused payments (503). Such a run misses customers, so it was repeated, whatever it had measured. In seed 43 that was the first pair, in seed 44 both pairs, and the two fixed waits once more when each ran alone. Two more attempts were stopped early for the same reason and left no file. The finished attempts are in the raw files (`rejected-43-overloaded.json` and `rejected_runs`), except seed 44's first pair, whose console output gave 34.2 (at once) and 0.7 (learned). In all of them the policies came out in the same order. In seeds 43 and 44, "at once" and "learned" ran alone; in seed 42 they ran side by side, without a lost request.

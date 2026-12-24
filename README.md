@@ -7,6 +7,7 @@ A merchant sends one payment request; the engine routes it to the gateway most l
 - While one gateway is failing, live routing keeps payment success at about **95%**, against **65%** with a fixed order.
 - **283,782 simulated payments** through ten failure and normal scenario runs, checked against what the gateways really did: **no double charge, no wrong amount**.
 - **100 payments a second** for five minutes, p99 210 ms without the gateway's own time. The goal was 100 ms.
+- When gateways take back a "no" and charge after all, **learning how long each gateway's "no" must stand** cuts double charges from 36.1 to 0.5 per 1,000 failovers. Always waiting 30 seconds is even safer, but slower for gateways that keep their word.
 
 **Read more:** [architecture](docs/ARCHITECTURE.md) · [results](docs/RESULTS.md) · [design decisions](docs/DECISIONS.md) · [specification](docs/SPEC.md) · [demo script](docs/DEMO.md) · [AWS](docs/DEPLOY.md) · [plain-language explainers](docs/learn/)
 
@@ -32,7 +33,7 @@ make invariants  # check every correctness rule on the running stack, also again
 make bench     # every number in docs/RESULTS.md, about 3 hours
 make infra-check  # check the Terraform code; needs no AWS account
 make up-cloud / make down-cloud  # create / destroy the AWS stack; costs money, see docs/DEPLOY.md
-python bench/failover-wait.py  # how long should a gateway's "no" stand? about 2.5 hours
+python bench/failover-wait.py  # how long should a gateway's "no" stand? about 3.5 hours
 make chaos     # kill processes, lose answers, restart Redis: seven tests on a throwaway stack
 make fmt       # auto-format Java and TypeScript
 make sim-hash  # run a simulator scenario headless; run twice to see identical hashes (see simulator/README.md)
